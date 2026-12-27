@@ -137,7 +137,7 @@ F03のリンク形式(導入時に公式資料と実機で確認):
 | --- | --- | --- |
 | 言語 / 画面 | Kotlin + Jetpack Compose | 標準構成。裏で動く処理を直接扱える |
 | 測位 | Fused Location Provider(高精度、走行中は約2秒間隔、停車中は約5秒間隔) | 停車中も30mの移動を素早く検出できる |
-| 保存 | Room(端末内のSQLite) | 通信もログインも不要 |
+| 保存 | 端末内のSQLite | 通信もログインも不要。表が2つだけなのでRoomは使わない |
 | 地図 | MapLibre + OpenFreeMap。予備として地理院タイル | どちらも登録とAPIキーが不要で無料。出典表示が必要 |
 | 区切り判定 | Androidに依存しない純粋なKotlinモジュール | 記録済みの測位を流して自動テストできる |
 | 対応OS | Android 10以上(提案) | 古い端末の例外処理を減らす |
@@ -151,17 +151,16 @@ OpenFreeMapは表示回数の制限がなく商用利用も可能だが、無保
 ## 7. データ構造
 
 ```
-Trip(運行)       id, started_at, ended_at, status(recording | finished | interrupted)
-Segment(区間)    id, trip_id, type(drive | stop), started_at, ended_at,
-                  start_lat, start_lng, end_lat, end_lng, distance_m
-Point(測位)      id, trip_id, segment_id, recorded_at, lat, lng,
-                  accuracy_m, speed_mps, used(判定に使用したか)
-Gap(記録なし)    id, trip_id, from_at, to_at, reason(no_gps | process_killed | reboot | unknown)
+Trip(運行)   id, started_at, ended_at(記録中は空), stop_minutes, restart_meters,
+              distance_m, drive_ms, stop_ms(一覧表示用の集計。終了時に保存)
+Point(測位)  trip_id, t, lat, lng, acc
 ```
 
-関係: Trip 1-n Segment、Segment 1-n Point、Trip 1-n Gap。
+関係: Trip 1-n Point。
 
-停車が確定したら、停止時刻より後のPointを停車区間へ付け替え、走行区間の終了と停車の開始を1回のトランザクションで保存する。
+走行と停車の区間、「記録なし」の時間帯は保存せず、測位の生データから毎回計算する。
+遡って区切り直す処理でデータを書き換えずに済み、アプリが落ちても同じ区間を復元できる。
+判定の設定は運行ごとに保存し、後から変えても過去の記録は変わらない。
 位置情報は端末内だけに保存し、開発者のサーバーへは送らない。地図の表示では地図の配信元と、リンクを開いたときはGoogleと通信する。
 
 ## 8. 配布
@@ -223,7 +222,7 @@ Android版と同じ区切りルールで走行と停車に分割し、地図とG
 
 ## 11. 規模と確認事項
 
-画面5、流れ5、データ4種類。難所はスリープ中の継続記録、GPS誤差下の停止判定、異常終了からの復旧。規模: M。
+画面5、流れ5、データ2種類。難所はスリープ中の継続記録、GPS誤差下の停止判定、異常終了からの復旧。規模: M。
 
 回答がなければ「初期案」で進める。
 
