@@ -4,7 +4,7 @@
 画面を消してDozeを強制した状態で 走行→停車(5分超)→走行 を再現し、
 途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
 """
-import os, re, sqlite3, subprocess, sys, threading, time
+import base64, os, re, sqlite3, subprocess, sys, threading, time
 
 PKG = "jp.nippo.unko"
 OUT = "e2e-out"
@@ -44,8 +44,16 @@ def note(ok, msg):
 
 
 def dump():
-    sh("uiautomator dump /sdcard/ui.xml")
-    return sh("cat /sdcard/ui.xml")
+    sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    # エミュレーター側の「応答していません」が重なったら待機を選ぶ
+    m = re.search(r'resource-id="android:id/aerr_wait"[^>]*bounds="\[(\d+),(\d+)\]', xml)
+    if m:
+        print("::notice::システムの応答なし表示を閉じた:", re.findall(r'text="([^"]+)"', xml), flush=True)
+        sh(f"input tap {int(m[1]) + 40} {int(m[2]) + 40}")
+        time.sleep(2)
+        return dump()
+    return xml
 
 
 def tap(text, tries=15):
@@ -58,12 +66,16 @@ def tap(text, tries=15):
             return
         time.sleep(1)
     shot("fail")
+    print("表示中の文字:", re.findall(r'text="([^"]+)"', dump()))
+    print(sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))
     raise RuntimeError(f"「{text}」が画面にない")
 
 
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+    small = subprocess.run(["convert", f"{OUT}/{name}.png", "-resize", "360x", "-quality", "60", "jpg:-"], capture_output=True).stdout
+    print(f"IMG {name} {base64.b64encode(small).decode()}", flush=True)
 
 
 def db():
@@ -178,7 +190,7 @@ def main():
 
     tap("履歴")
     shot("5-history")
-    tap("走行")
+    tap("停車")
     time.sleep(12)
     shot("6-detail")
     text = dump()
@@ -188,6 +200,26 @@ def main():
     log = sh("logcat -d -s ActivityTaskManager:I")
     note("maps/search" in log or "google.com/maps" in log, "リンクがGoogleマップのURLを開く")
     shot("7-maps")
+    release_smoke(sys.argv[2])
+
+
+def release_smoke(apk):
+    """縮小処理をかけた配布用ビルドでも、記録と地図が動くことを確かめる。"""
+    adb("uninstall", PKG)
+    adb("install", "-g", apk, check=True, timeout=180)
+    sh(f"dumpsys deviceidle whitelist +{PKG}")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("準備完了")
+    speed[0] = 12
+    tap("運行開始")
+    time.sleep(30)
+    tap("運行終了")
+    tap("終了する")
+    tap("履歴")
+    tap("停車")
+    time.sleep(12)
+    shot("8-release-detail")
+    note("Googleマップで開く" in dump(), "配布用ビルドで記録と詳細表示が動く")
 
 
 try:
@@ -198,6 +230,6 @@ finally:
     running = False
     with open(f"{OUT}/logcat.txt", "w") as f:
         f.write(sh("logcat -d -v time"))
-    for line in re.findall(r".*(?:AndroidRuntime|Recording).*", open(f"{OUT}/logcat.txt").read())[-60:]:
+    for line in re.findall(r".*(?: E/AndroidRuntime| W/Recording|Mbgl|ANR in).*", open(f"{OUT}/logcat.txt").read())[-60:]:
         print(line)
 sys.exit(1 if failures else 0)

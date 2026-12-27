@@ -35,10 +35,12 @@ android {
 
     buildTypes {
         release {
+            // CIの動作確認用。配布には使わない。
+            if (project.hasProperty("debugSign")) ndk.abiFilters += "x86_64"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName(if (project.hasProperty("debugSign")) "debug" else "release")
         }
     }
 
