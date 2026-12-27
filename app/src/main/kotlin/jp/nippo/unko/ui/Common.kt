@@ -7,7 +7,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -23,8 +24,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import jp.nippo.unko.R
 import jp.nippo.unko.Readiness
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -32,43 +39,63 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val StartGreen = Color(0xFF1B7F3B)
-val FinishRed = Color(0xFFB3261E)
-val RouteBlue = Color(0xFF0B5CAD)
-val StopOrange = Color(0xFFC25700)
+/** 地図の上に描く色。画面の走行・停車・終了と同じ系統で、地図に負けない濃さにする。 */
+val RouteColor = Color(0xFF17605D)
+val StopColor = Color(0xFFB0762A)
+val EndColor = Color(0xFF93423A)
 
+// 墨色を基調に、primary=走行、tertiary=停車、error=終了と注意 の3色だけを使う。
 private val Light = lightColorScheme(
-    primary = RouteBlue,
-    background = Color(0xFFFCFCFD), surface = Color(0xFFFCFCFD), surfaceContainer = Color(0xFFF1F4F8),
-    surfaceContainerHigh = Color(0xFFF1F4F8), surfaceContainerHighest = Color(0xFFECF0F5),
-    secondaryContainer = Color(0xFFD3E4F8), onSecondaryContainer = Color(0xFF0A2A4A),
+    primary = Color(0xFF1D5F5C), onPrimary = Color.White,
+    tertiary = Color(0xFF86591A), onTertiary = Color.White,
+    error = Color(0xFF93423A), onError = Color.White,
+    errorContainer = Color(0xFFF1E3E0), onErrorContainer = Color(0xFF5C241E),
+    background = Color(0xFFF5F6F6), onBackground = Color(0xFF1C2B33),
+    surface = Color(0xFFF5F6F6), onSurface = Color(0xFF1C2B33), onSurfaceVariant = Color(0xFF5B6870),
+    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE9ECED),
+    secondaryContainer = Color(0xFF1C2B33), onSecondaryContainer = Color.White,
+    outline = Color(0xFFB4BDC1), outlineVariant = Color(0xFFDCE1E3),
 )
 private val Dark = darkColorScheme(
-    primary = Color(0xFF9CCAFF),
-    background = Color(0xFF111418), surface = Color(0xFF111418), surfaceContainer = Color(0xFF1D2126),
-    surfaceContainerHigh = Color(0xFF1D2126), surfaceContainerHighest = Color(0xFF252A30),
-    secondaryContainer = Color(0xFF1E4468), onSecondaryContainer = Color(0xFFD3E4F8),
+    primary = Color(0xFF86BFB8), onPrimary = Color(0xFF0B2B29),
+    tertiary = Color(0xFFDDB273), onTertiary = Color(0xFF33210A),
+    error = Color(0xFFD9958B), onError = Color(0xFF3A120D),
+    errorContainer = Color(0xFF402520), onErrorContainer = Color(0xFFF2D5D0),
+    background = Color(0xFF12191D), onBackground = Color(0xFFE3E8EA),
+    surface = Color(0xFF12191D), onSurface = Color(0xFFE3E8EA), onSurfaceVariant = Color(0xFF9BA8AF),
+    surfaceContainer = Color(0xFF1B2429), surfaceContainerHigh = Color(0xFF1F292F), surfaceContainerHighest = Color(0xFF263138),
+    secondaryContainer = Color(0xFFE3E8EA), onSecondaryContainer = Color(0xFF12191D),
+    outline = Color(0xFF4A5860), outlineVariant = Color(0xFF2A353B),
 )
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
 
+/** 桁がそろう数字。時刻と集計に使う。 */
+fun figures(size: TextUnit, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(fontSize = size, fontWeight = weight, fontFeatureSettings = "tnum", lineHeight = size * 1.35f)
+
 @Composable
 fun TopBar(title: String, onBack: () -> Unit, action: @Composable () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onBack) { Text("‹ 戻る") }
+        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "戻る") }
         Text(
             title,
-            Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
+            Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
+            fontSize = 20.sp, fontWeight = FontWeight.Medium,
         )
         action()
     }
 }
+
+/** 補助的な見出しと単位。 */
+@Composable
+fun Caption(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
 
 /** 1秒ごとに更新される現在時刻。 */
 @Composable
@@ -99,6 +126,9 @@ private fun format(pattern: String, ms: Long) =
     DateTimeFormatter.ofPattern(pattern, Locale.JAPAN).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
 fun date(ms: Long) = format("M月d日(E)", ms)
+fun month(ms: Long) = format("yyyy年M月", ms)
+fun day(ms: Long) = format("d", ms)
+fun weekday(ms: Long) = format("E", ms)
 fun clock(ms: Long) = format("H:mm", ms)
 fun fileStamp(ms: Long) = format("yyyyMMdd-HHmm", ms)
 fun km(m: Double) = String.format(Locale.US, "%.1fkm", m / 1000)

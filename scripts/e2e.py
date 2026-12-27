@@ -58,7 +58,7 @@ def dump():
 
 def tap(text, tries=15):
     for _ in range(tries):
-        m = re.search(r'text="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), dump())
+        m = re.search(r'(?:text|content-desc)="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), dump())
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")

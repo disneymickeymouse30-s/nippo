@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,14 +13,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -33,9 +37,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.core.content.FileProvider
 import jp.nippo.core.Export
@@ -45,6 +56,7 @@ import jp.nippo.core.Segment
 import jp.nippo.core.SegmentType
 import jp.nippo.core.TripResult
 import jp.nippo.core.googleMapsUrl
+import jp.nippo.unko.R
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
 import kotlinx.coroutines.Dispatchers
@@ -76,9 +88,9 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         val data = loaded
-        TopBar(data?.let { "${date(it.trip.startedAt)}の運行" } ?: "", onBack) {
+        TopBar(data?.let { date(it.trip.startedAt) } ?: "", onBack) {
             if (data != null) Box {
-                TextButton(onClick = { menu = true }) { Text("メニュー") }
+                IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "メニュー") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     listOf("CSV(表計算)" to "csv", "KML(マイマップ)" to "kml", "GPX" to "gpx").forEach { (label, ext) ->
                         DropdownMenuItem(text = { Text("${label}で書き出す") }, onClick = {
@@ -97,20 +109,7 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
         }
         if (data == null) return@Column
         RouteMap(data.result, focus, context.app.prefs.mapSource, Modifier.fillMaxWidth().weight(0.45f))
-        LazyColumn(
-            Modifier.weight(0.55f),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item {
-                Text(
-                    "${km(data.result.distanceM)}  走行 ${duration(total(data, SegmentType.DRIVE))}  停車 ${duration(total(data, SegmentType.STOP))}",
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            items(Export.labeled(data.result)) { (label, s) ->
-                SegmentCard(label, s, data.now, data.result.gaps, onFocus = { focus = s })
-            }
-        }
+        Timeline(data.result, data.now, Modifier.weight(0.55f)) { focus = it }
     }
 
     if (delete) {
@@ -132,18 +131,59 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
     }
 }
 
-private fun total(d: Loaded, type: SegmentType) =
-    d.result.segments.filter { it.type == type }.sumOf { (it.endMs ?: d.now) - it.startMs }
+private fun TripResult.total(type: SegmentType, now: Long) =
+    segments.filter { it.type == type }.sumOf { (it.endMs ?: now) - it.startMs }
+
+/** 集計と、走行・停車を1本の線でつないだ時系列。 */
+@Composable
+internal fun Timeline(result: TripResult, now: Long, modifier: Modifier = Modifier, onFocus: (Segment) -> Unit) {
+    val rows = Export.labeled(result)
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 28.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+                Stat("距離", km(result.distanceM), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                Stat("走行", duration(result.total(SegmentType.DRIVE, now)), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                Stat("停車", duration(result.total(SegmentType.STOP, now)), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+            }
+        }
+        itemsIndexed(rows) { i, (label, s) ->
+            SegmentRow(label, s, now, result.gaps, last = i == rows.lastIndex) { onFocus(s) }
+        }
+    }
+}
 
 @Composable
-private fun SegmentCard(label: String, s: Segment, now: Long, gaps: List<Gap>, onFocus: () -> Unit) {
+private fun Stat(label: String, value: String, color: Color, modifier: Modifier) = Column(modifier) {
+    Caption(label)
+    Text(value, color = color, style = figures(20.sp, FontWeight.Medium), maxLines = 1)
+}
+
+@Composable
+private fun SegmentRow(label: String, s: Segment, now: Long, gaps: List<Gap>, last: Boolean, onFocus: () -> Unit) {
     val end = s.endMs ?: now
     val stop = s.type == SegmentType.STOP
-    Card(Modifier.fillMaxWidth().clickable(onClickLabel = "地図で表示", onClick = onFocus)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, color = if (stop) StopOrange else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text(duration(end - s.startMs) + if (stop) "" else "  ${km(s.distanceM)}", fontWeight = FontWeight.Bold)
+    val scheme = MaterialTheme.colorScheme
+    val color = if (stop) scheme.tertiary else scheme.primary
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "地図で表示", onClick = onFocus)
+            .drawBehind {
+                // 走行は実線、停車は細い線。上端の丸が区間の始まり。
+                val x = 7.dp.toPx()
+                val top = 13.dp.toPx()
+                val bottom = if (last) size.height - 12.dp.toPx() else size.height + top
+                drawLine(color, Offset(x, top), Offset(x, bottom), if (stop) 1.5.dp.toPx() else 4.dp.toPx())
+                drawCircle(scheme.surface, 7.dp.toPx(), Offset(x, top))
+                drawCircle(color, 5.5.dp.toPx(), Offset(x, top), style = if (stop) Stroke(3.dp.toPx()) else Fill)
+            }
+            .padding(start = 30.dp, bottom = 18.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
+                Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    duration(end - s.startMs) + if (stop) "" else "  ${km(s.distanceM)}",
+                    style = figures(17.sp, FontWeight.Medium),
+                )
             }
             if (stop) {
                 Place("${clock(s.startMs)}〜${s.endMs?.let(::clock) ?: ""}", s.startPos)
@@ -154,10 +194,7 @@ private fun SegmentCard(label: String, s: Segment, now: Long, gaps: List<Gap>, o
             gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
                 val from = maxOf(it.fromMs, s.startMs)
                 val to = minOf(it.toMs, end)
-                Text(
-                    "記録なし ${clock(from)}〜${clock(to)}(${duration(to - from)})",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-                )
+                Text("記録なし ${clock(from)}〜${clock(to)}(${duration(to - from)})", color = scheme.error, fontSize = 14.sp)
             }
         }
     }
@@ -166,12 +203,17 @@ private fun SegmentCard(label: String, s: Segment, now: Long, gaps: List<Gap>, o
 @Composable
 private fun Place(label: String, pos: LatLng?) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = figures(16.sp))
         if (pos != null) {
-            OutlinedButton(onClick = { openMaps(context, pos) }) { Text("Googleマップで開く") }
+            OutlinedButton(
+                onClick = { openMaps(context, pos) },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) { Text("Googleマップで開く", fontSize = 14.sp) }
         } else {
-            Text("位置なし")
+            Caption("位置なし")
         }
     }
 }

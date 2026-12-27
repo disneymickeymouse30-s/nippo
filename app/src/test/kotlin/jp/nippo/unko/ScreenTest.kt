@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -44,7 +45,7 @@ class ScreenTest {
 
     @Test fun `準備画面`() {
         rule.setContent { AppTheme { androidx.compose.material3.Surface { SetupScreen {} } } }
-        rule.onNodeWithText("1. 位置情報").assertExists()
+        rule.onNodeWithText("位置情報").assertExists()
         shot("setup")
     }
 
@@ -56,12 +57,41 @@ class ScreenTest {
         shot("settings")
     }
 
-    @Test fun `履歴の一覧`() {
-        val start = 1_800_000_000_000
-        val trip = context.db.startTrip(start, 5, 30)
-        context.db.finishTrip(trip, start + 3_600_000)
-        rule.setContent { AppTheme { androidx.compose.material3.Surface { HistoryScreen({}, {}) } } }
-        rule.waitUntil(5000) { rule.onAllNodes(androidx.compose.ui.test.hasText("走行 1時間0分", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        shot("history")
+    /** 時刻、停車、記録なしを含む運行を2件作る。 */
+    private fun seedTrips(): Trip {
+        val start = 1_798_329_600_000
+        repeat(2) { n ->
+            val trip = context.db.startTrip(start + n * 86_400_000L, 5, 30)
+            var x = 0.0
+            for (i in 0..5400) {
+                val t = i * 2L
+                if (t !in 1500..4000 && t !in 7000..7900) x += 22
+                if (t in 8800..9100) continue
+                context.db.addPoint(trip.id, jp.nippo.core.Fix(trip.startedAt + t * 1000, 35.0, 139.0 + x / 91_000, 8f))
+            }
+            context.db.finishTrip(trip, trip.startedAt + 10_800_000)
+        }
+        return context.db.allTrips().first()
     }
+
+    private fun history(name: String) {
+        seedTrips()
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { HistoryScreen({}, {}) } } }
+        rule.waitUntil(5000) { rule.onAllNodes(androidx.compose.ui.test.hasText("停車 ", substring = true)).fetchSemanticsNodes().size == 2 }
+        shot(name)
+    }
+
+    private fun timeline(name: String) {
+        val trip = seedTrips()
+        val result = context.db.compute(trip, 0)
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { jp.nippo.unko.ui.Timeline(result, 0) {} } } }
+        rule.onNodeWithText("停車1").assertExists()
+        shot(name)
+    }
+
+    @Test fun `履歴の一覧`() = history("history")
+    @Test fun `運行の時系列`() = timeline("timeline")
+
+    @Test @Config(qualifiers = "+night") fun `暗い画面の履歴`() = history("history-dark")
+    @Test @Config(qualifiers = "+night") fun `暗い画面の時系列`() = timeline("timeline-dark")
 }

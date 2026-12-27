@@ -44,10 +44,12 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
+/** 経路が埋もれないよう、地理院地図の色を抑えて表示する。 */
 private const val GSI_STYLE = """{"version":8,"sources":{"gsi":{"type":"raster","tiles":
 ["https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png"],"tileSize":256,"minzoom":5,"maxzoom":18,
 "attribution":"<a href=\"https://maps.gsi.go.jp/development/ichiran.html\">地理院タイル</a>"}},
-"layers":[{"id":"gsi","type":"raster","source":"gsi"}]}"""
+"layers":[{"id":"gsi","type":"raster","source":"gsi",
+"paint":{"raster-saturation":-0.75,"raster-contrast":-0.15,"raster-brightness-min":0.12}}]}"""
 
 /** 通った道、停車地点、開始と終了を描く地図。記録できなかった区間は点線にする。 */
 @Composable
@@ -106,10 +108,10 @@ private fun draw(style: Style, r: TripResult) {
 
     val drives = r.segments.filter { it.type == SegmentType.DRIVE && it.path.size >= 2 }
     val gaps = r.gaps.mapNotNull { g -> g.from?.let { a -> g.to?.let { b -> line(listOf(a, b)) } } }
-    val dots = r.segments.filter { it.type == SegmentType.STOP }.mapNotNull { it.startPos }.map { dot(it, hex(StopOrange)) } +
+    val dots = r.segments.filter { it.type == SegmentType.STOP }.mapNotNull { it.startPos }.map { dot(it, hex(StopColor)) } +
         listOfNotNull(
-            r.segments.firstNotNullOfOrNull { it.startPos }?.let { dot(it, hex(StartGreen)) },
-            r.segments.lastOrNull()?.takeIf { it.endMs != null }?.endPos?.let { dot(it, hex(FinishRed)) },
+            r.segments.firstNotNullOfOrNull { it.startPos }?.let { dot(it, hex(RouteColor)) },
+            r.segments.lastOrNull()?.takeIf { it.endMs != null }?.endPos?.let { dot(it, hex(EndColor)) },
         )
     val data = mapOf("route" to drives.map { line(it.path) }, "gap" to gaps, "dot" to dots)
     if (style.getSource("route") != null) {
@@ -119,11 +121,11 @@ private fun draw(style: Style, r: TripResult) {
     data.forEach { (id, f) -> style.addSource(GeoJsonSource(id, FeatureCollection.fromFeatures(f))) }
     val round = arrayOf(lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
     style.addLayer(LineLayer("route-edge", "route").withProperties(lineColor("#FFFFFF"), lineWidth(9f), *round))
-    style.addLayer(LineLayer("route-line", "route").withProperties(lineColor(RouteBlue.toArgb()), lineWidth(5.5f), *round))
+    style.addLayer(LineLayer("route-line", "route").withProperties(lineColor(RouteColor.toArgb()), lineWidth(5.5f), *round))
     style.addLayer(LineLayer("gap-base", "gap").withProperties(lineColor("#FFFFFF"), lineWidth(9f)))
     style.addLayer(
         LineLayer("gap-line", "gap").withProperties(
-            lineColor(RouteBlue.toArgb()), lineWidth(4f), lineDasharray(arrayOf(1.5f, 1.5f)),
+            lineColor(RouteColor.toArgb()), lineWidth(4f), lineDasharray(arrayOf(1.5f, 1.5f)),
         ),
     )
     style.addLayer(

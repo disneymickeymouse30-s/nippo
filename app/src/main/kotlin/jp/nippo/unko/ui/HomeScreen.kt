@@ -1,6 +1,9 @@
 package jp.nippo.unko.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,15 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,11 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.nippo.core.SegmentType
+import jp.nippo.unko.LiveState
 import jp.nippo.unko.RecordingService
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
@@ -66,43 +70,24 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
     }
     val recording = live != null || active != null
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onHistory) { Text("履歴", fontSize = 18.sp) }
-            TextButton(onClick = onSettings) { Text("設定", fontSize = 18.sp) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            NavButton("履歴", onHistory)
+            NavButton("設定", onSettings)
         }
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            val s = live
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val label = when {
-                    s == null && recording -> "記録が止まっています"
-                    s == null -> "待機中"
-                    s.lastFixAt == null -> "GPSを受信しています"
-                    s.type == SegmentType.STOP -> "停車中"
-                    else -> "走行中"
-                }
-                val color = when {
-                    s == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                    s.type == SegmentType.STOP -> StopOrange
-                    else -> StartGreen
-                }
-                Text(label, color = color, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                if (s != null) {
-                    Text(stopwatch(now - s.segmentStartedAt), fontSize = 44.sp, fontWeight = FontWeight.Medium)
-                    Text("${clock(s.startedAt)} 運行開始", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (s.lastFixAt != null && now - s.lastFixAt > 60_000) {
-                        Text(
-                            "GPSが${duration(now - s.lastFixAt)}届いていません",
-                            color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            }
-
+            Status(live, recording, now)
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             val warning = when {
                 !ready.location -> "位置情報が許可されていないため、記録できません"
                 !ready.locationOn -> "端末の位置情報がオフです。オンにしてください"
@@ -111,21 +96,19 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
                 else -> null
             }
             if (warning != null) {
-                Card(
-                    onClick = onSetup,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                ) {
-                    Text("$warning\n準備画面を開く ›", Modifier.fillMaxWidth().padding(16.dp))
+                Surface(onClick = onSetup, shape = ButtonShape, color = MaterialTheme.colorScheme.errorContainer) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        Text(warning, fontSize = 15.sp)
+                        Text("準備画面を開く", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-
-            BigButton("運行開始", StartGreen, enabled = !recording) {
+            BigButton("運行開始", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, enabled = !recording) {
                 if (ready.location) RecordingService.start(context) else onSetup()
             }
-            BigButton("運行終了", FinishRed, enabled = recording) { confirm = true }
+            BigButton("運行終了", MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError, enabled = recording) {
+                confirm = true
+            }
         }
     }
 
@@ -155,13 +138,53 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
     }
 }
 
+private val ButtonShape = RoundedCornerShape(14.dp)
+
 @Composable
-private fun BigButton(label: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+private fun NavButton(label: String, onClick: () -> Unit) = TextButton(onClick) {
+    Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, letterSpacing = 1.sp)
+}
+
+/** 今の状態と経過時間。待機中は現在時刻を出す。 */
+@Composable
+private fun Status(live: LiveState?, recording: Boolean, now: Long) {
+    val scheme = MaterialTheme.colorScheme
+    val (label, color) = when {
+        live == null && recording -> "記録が止まっています" to scheme.error
+        live == null -> "待機中" to scheme.onSurfaceVariant
+        live.lastFixAt == null -> "GPSを受信しています" to scheme.onSurfaceVariant
+        live.type == SegmentType.STOP -> "停車中" to scheme.tertiary
+        else -> "走行中" to scheme.primary
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(color, CircleShape))
+        Text(label, Modifier.padding(start = 10.dp), color = color, fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
+    }
+    Text(
+        if (live == null) clock(now) else stopwatch(now - live.segmentStartedAt),
+        style = figures(68.sp, FontWeight.Light), maxLines = 1,
+    )
+    Caption(if (live == null) date(now) else "${clock(live.startedAt)} に運行を開始")
+    if (live?.lastFixAt != null && now - live.lastFixAt > 60_000) {
+        Text(
+            "GPSが${duration(now - live.lastFixAt)}届いていません",
+            Modifier.padding(top = 8.dp), color = scheme.error, fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun BigButton(label: String, color: Color, content: Color, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-    ) { Text(label, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+        shape = ButtonShape,
+        border = if (enabled) null else BorderStroke(1.dp, scheme.outlineVariant),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = color, contentColor = content,
+            disabledContainerColor = Color.Transparent, disabledContentColor = scheme.outline,
+        ),
+    ) { Text(label, fontSize = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = 4.sp) }
 }
