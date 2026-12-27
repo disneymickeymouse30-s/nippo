@@ -4,7 +4,7 @@
 画面を消してDozeを強制した状態で 走行→停車(5分超)→走行 を再現し、
 途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
 """
-import base64, os, re, sqlite3, subprocess, sys, threading, time
+import base64, io, os, re, sqlite3, subprocess, sys, threading, time
 
 PKG = "jp.nippo.unko"
 OUT = "e2e-out"
@@ -74,8 +74,13 @@ def tap(text, tries=15):
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-    small = subprocess.run(["convert", f"{OUT}/{name}.png", "-resize", "360x", "-quality", "60", "jpg:-"], capture_output=True).stdout
-    print(f"IMG {name} {base64.b64encode(small).decode()}", flush=True)
+    try:
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.open(f"{OUT}/{name}.png").convert("RGB").resize((360, 800)).save(buf, "JPEG", quality=55)
+        print(f"IMG {name} {base64.b64encode(buf.getvalue()).decode()}", flush=True)
+    except Exception as e:  # noqa: BLE001  画像はあくまで参考。検証は続ける
+        print("画像を出力できない:", e)
 
 
 def db():
