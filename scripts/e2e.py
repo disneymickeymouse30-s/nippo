@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""エミュレーターで1回の運行を通しで記録し、結果を検証する。
+
+画面を消してDozeを強制した状態で 走行→停車(5分超)→走行 を再現し、
+途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
+"""
+import os, re, sqlite3, subprocess, sys, threading, time
+
+PKG = "jp.nippo.unko"
+OUT = "e2e-out"
+os.makedirs(OUT, exist_ok=True)
+pos = [35.6812, 139.7671]
+speed = [0.0]  # 東向き m/s
+running = True
+failures = []
+
+
+def adb(*a, check=False, timeout=60):
+    try:
+        r = subprocess.run(["adb", *a], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return ""
+    if check and r.returncode:
+        raise RuntimeError(f"adb {a}: {r.stderr.decode()}")
+    return r.stdout.decode(errors="replace")
+
+
+def sh(cmd, **k):
+    return adb("shell", cmd, **k)
+
+
+def feed():
+    while running:
+        t = time.time()
+        adb("emu", "geo", "fix", f"{pos[1]:.6f}", f"{pos[0]:.6f}", timeout=10)
+        time.sleep(max(0, 1 - (time.time() - t)))
+        pos[1] += speed[0] * (time.time() - t) / 90_400
+
+
+def note(ok, msg):
+    print(f"::{'notice' if ok else 'error'}::{'OK' if ok else 'NG'} {msg}", flush=True)
+    if not ok:
+        failures.append(msg)
+
+
+def dump():
+    sh("uiautomator dump /sdcard/ui.xml")
+    return sh("cat /sdcard/ui.xml")
+
+
+def tap(text, tries=15):
+    for _ in range(tries):
+        m = re.search(r'text="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), dump())
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            time.sleep(2)
+            return
+        time.sleep(1)
+    shot("fail")
+    raise RuntimeError(f"「{text}」が画面にない")
+
+
+def shot(name):
+    with open(f"{OUT}/{name}.png", "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
+def db():
+    for suffix in ("", "-wal"):
+        with open(f"{OUT}/unko.db{suffix}", "wb") as f:
+            f.write(subprocess.run(["adb", "exec-out", "run-as", PKG, "cat", f"databases/unko.db{suffix}"], capture_output=True).stdout)
+    return sqlite3.connect(f"{OUT}/unko.db")
+
+
+def points():
+    c = db()
+    return [r[0] for r in c.execute("select t from point where tripId=(select max(id) from trip) order by t")]
+
+
+def sleep_device():
+    sh("dumpsys battery unplug")
+    sh("input keyevent 223")
+    time.sleep(2)
+    sh("dumpsys deviceidle force-idle deep")
+    return sh("dumpsys deviceidle get deep").strip()
+
+
+def wake():
+    sh("dumpsys deviceidle unforce")
+    sh("dumpsys battery reset")
+    sh("input keyevent 224")
+    sh("wm dismiss-keyguard")
+    time.sleep(2)
+
+
+def service_running():
+    return "RecordingService" in sh(f"dumpsys activity services {PKG}")
+
+
+def main():
+    global running
+    adb("install", "-r", "-g", sys.argv[1], check=True, timeout=180)
+    sh(f"dumpsys deviceidle whitelist +{PKG}")
+    sh("cmd location set-location-enabled true")
+    adb("shell", "run-as", PKG, "mkdir", "-p", "shared_prefs")
+    sh(f"""run-as {PKG} sh -c 'echo "<map><boolean name=\\"setupSeen\\" value=\\"true\\"/></map>" > shared_prefs/settings.xml'""")
+    threading.Thread(target=feed, daemon=True).start()
+
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(3)
+    shot("1-home")
+    speed[0] = 12
+    tap("運行開始")
+    time.sleep(8)
+    shot("2-driving")
+    note(service_running(), "開始を押すと記録サービスが動く")
+
+    mode = sleep_device()
+    note(mode == "IDLE", f"画面オフでDozeに入った ({mode})")
+    time.sleep(60)
+    speed[0] = 0
+    stopped = time.time()
+    time.sleep(120)
+
+    pid = sh(f"pidof {PKG}").strip()
+    sh(f"run-as {PKG} kill -9 {pid}")
+    killed = time.time()
+    while time.time() - killed < 90 and (not service_running() or sh(f"pidof {PKG}").strip() in ("", pid)):
+        time.sleep(2)
+    newpid = sh(f"pidof {PKG}").strip()
+    note(newpid not in ("", pid), f"強制終了後、自動で {time.time() - killed:.0f} 秒以内に再開した")
+
+    time.sleep(max(0, 330 - (time.time() - stopped)))
+    speed[0] = 12
+    moved = time.time()
+    time.sleep(60)
+    mode = sh("dumpsys deviceidle get deep").strip()
+    p = points()
+    span = (p[-1] - p[0]) / 1000
+    biggest = max((b - a) / 1000 for a, b in zip(p, p[1:]))
+    note(biggest < 60, f"スリープ中の測位 {len(p)}件 / {span:.0f}秒、最大の間隔 {biggest:.1f}秒 (Doze={mode})")
+
+    wake()
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(3)
+    shot("3-driving-again")
+
+    before = len(p)
+    adb("reboot")
+    time.sleep(10)
+    adb("wait-for-device", timeout=180)
+    for _ in range(120):
+        if sh("getprop sys.boot_completed").strip() == "1":
+            break
+        time.sleep(1)
+    for _ in range(60):
+        if service_running():
+            break
+        time.sleep(1)
+    time.sleep(25)
+    n = len(points())
+    note(service_running() and n > before, f"端末の再起動後、画面を開かずに再開した (測位 {before}→{n}件)")
+
+    speed[0] = 0
+    wake()
+    sh("am start -W -n %s/.MainActivity" % PKG)
+    time.sleep(4)
+    tap("運行終了")
+    shot("4-confirm")
+    tap("終了する")
+    time.sleep(2)
+    note(not service_running(), "運行終了で記録サービスが止まる")
+    c = db()
+    start, end, dist, drive, stop = c.execute("select startedAt, endedAt, distanceM, driveMs, stopMs from trip").fetchone()
+    note(end is not None and drive + stop == end - start, f"集計: {dist:.0f}m 走行{drive / 1000:.0f}秒 停車{stop / 1000:.0f}秒")
+    note(abs(stop / 1000 - (moved - stopped)) < 15, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
+
+    tap("履歴")
+    shot("5-history")
+    tap("走行")
+    time.sleep(12)
+    shot("6-detail")
+    text = dump()
+    note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
+    sh("logcat -c")
+    tap("Googleマップで開く")
+    log = sh("logcat -d -s ActivityTaskManager:I")
+    note("maps/search" in log or "google.com/maps" in log, "リンクがGoogleマップのURLを開く")
+    shot("7-maps")
+
+
+try:
+    main()
+except Exception as e:  # noqa: BLE001
+    note(False, f"中断: {e}")
+finally:
+    running = False
+    with open(f"{OUT}/logcat.txt", "w") as f:
+        f.write(sh("logcat -d -v time"))
+    for line in re.findall(r".*(?:AndroidRuntime|Recording).*", open(f"{OUT}/logcat.txt").read())[-60:]:
+        print(line)
+sys.exit(1 if failures else 0)
