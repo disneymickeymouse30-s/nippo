@@ -1,24 +1,24 @@
 feature,area,priority,original,clone,notes
-運行開始ボタン,トップ,must,yes,no,要望 S01
-運行終了ボタン,トップ,must,yes,no,要望 S01
-スリープ中の継続記録,記録,must,yes,no,要望 フォアグラウンドサービスと電池最適化除外
-GPSで経路を自動記録,記録,must,yes,no,要望
-5分間移動なしで停止時刻に遡り停車を開始,区切り判定,must,yes,no,要望 R1
-30m移動で停車を終了し次の走行を開始,区切り判定,must,yes,no,要望 R3
-アプリ内の無料地図に経路を表示,地図,must,yes,no,要望 S04 MapLibreとOpenFreeMap APIキー不要
-走行開始場所のGoogleマップリンク,地図,must,yes,no,要望 S04 区間ごと
-走行終了場所のGoogleマップリンク,地図,must,yes,no,要望 S04 区間ごと
-履歴一覧,履歴,must,yes,no,要望(後から確認)に必要 S03
-APKで直接インストール,配布,must,yes,no,要望
-権限と電池設定の初回案内,準備,must,no,no,提案 S02 継続記録の前提
-GPS誤差と途切れの処理,区切り判定,must,no,no,提案 R8 誤判定の防止
-異常終了からの復元と記録なし表示,記録,must,no,no,提案
-設定画面,設定,should,yes,no,要望(任意) S05
-停車場所のGoogleマップリンク,地図,should,no,no,提案
-KML・GPX・CSVの書き出し,書き出し,should,no,no,提案 マイマップに取り込み可能
+運行開始ボタン,トップ,must,yes,yes,要望 S01
+運行終了ボタン,トップ,must,yes,yes,要望 S01
+スリープ中の継続記録,記録,must,yes,yes,要望 フォアグラウンドサービスと電池最適化除外
+GPSで経路を自動記録,記録,must,yes,yes,要望
+5分間移動なしで停止時刻に遡り停車を開始,区切り判定,must,yes,yes,要望 R1
+30m移動で停車を終了し次の走行を開始,区切り判定,must,yes,yes,要望 R3
+アプリ内の無料地図に経路を表示,地図,must,yes,yes,要望 S04 MapLibreと地理院タイル APIキー不要
+走行開始場所のGoogleマップリンク,地図,must,yes,yes,要望 S04 区間ごと
+走行終了場所のGoogleマップリンク,地図,must,yes,yes,要望 S04 区間ごと
+履歴一覧,履歴,must,yes,yes,要望(後から確認)に必要 S03
+APKで直接インストール,配布,must,yes,yes,要望
+権限と電池設定の初回案内,準備,must,no,yes,提案 S02 継続記録の前提
+GPS誤差と途切れの処理,区切り判定,must,no,yes,提案 R8 誤判定の防止
+異常終了からの復元と記録なし表示,記録,must,no,yes,提案
+設定画面,設定,should,yes,yes,要望(任意) S05
+停車場所のGoogleマップリンク,地図,should,no,yes,提案
+KML・GPX・CSVの書き出し,書き出し,should,no,yes,提案 マイマップに取り込み可能
 場所の住所表示,履歴,could,no,no,提案 通信が必要
 Googleマップ本体のタイムラインへの書き込み,地図,could,no,skip,公開手段を確認できていないためアプリ内の地図で代替
 クラウド同期と複数ドライバー管理,共有,could,no,skip,シンプルな構成を優先
-地理院タイルへの切り替え,地図,should,no,no,提案 無料地図が停止した場合の予備
+OpenFreeMapへの切り替え,地図,should,no,yes,提案 標準の地図が停止した場合の予備
 iPhone用のGPX閲覧ページ,iPhone,should,yes,no,要望 無料で実現する代替案
 iPhone用のネイティブアプリ,iPhone,could,yes,skip,無料では7日ごとの入れ直しが必要なため

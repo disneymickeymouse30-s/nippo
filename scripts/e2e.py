@@ -4,7 +4,7 @@
 画面を消してDozeを強制した状態で 走行→停車(5分超)→走行 を再現し、
 途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
 """
-import base64, io, os, re, sqlite3, subprocess, sys, threading, time
+import base64, io, os, re, sqlite3, subprocess, sys, tempfile, threading, time
 
 PKG = "jp.nippo.unko"
 OUT = "e2e-out"
@@ -84,10 +84,12 @@ def shot(name):
 
 
 def db():
+    # 前回のコピーの一時ファイルと混ざらないよう、毎回新しい場所に置く
+    d = tempfile.mkdtemp(dir=OUT)
     for suffix in ("", "-wal"):
-        with open(f"{OUT}/unko.db{suffix}", "wb") as f:
+        with open(f"{d}/unko.db{suffix}", "wb") as f:
             f.write(subprocess.run(["adb", "exec-out", "run-as", PKG, "cat", f"databases/unko.db{suffix}"], capture_output=True).stdout)
-    return sqlite3.connect(f"{OUT}/unko.db")
+    return sqlite3.connect(f"{d}/unko.db")
 
 
 def points():
@@ -200,10 +202,12 @@ def main():
     shot("6-detail")
     text = dump()
     note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
-    sh("logcat -c")
     tap("Googleマップで開く")
-    log = sh("logcat -d -s ActivityTaskManager:I")
-    note("maps/search" in log or "google.com/maps" in log, "リンクがGoogleマップのURLを開く")
+    time.sleep(4)
+    acts = sh("dumpsys activity activities")
+    links = re.findall(r"dat=https://\S*google\S*", acts)
+    focus = " ".join(sh("dumpsys window | grep mCurrentFocus").split())
+    note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
     release_smoke(sys.argv[2])
 
@@ -225,6 +229,16 @@ def release_smoke(apk):
     time.sleep(12)
     shot("8-release-detail")
     note("Googleマップで開く" in dump(), "配布用ビルドで記録と詳細表示が動く")
+    for _ in range(2):
+        tap("戻る")
+    tap("設定")
+    tap("OpenFreeMap")
+    shot("9-settings")
+    tap("戻る")
+    tap("履歴")
+    tap("停車")
+    time.sleep(45)
+    shot("10-openfreemap")
 
 
 try:

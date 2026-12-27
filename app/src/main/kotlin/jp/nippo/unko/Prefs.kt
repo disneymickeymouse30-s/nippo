@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import jp.nippo.core.SegmentConfig
 
-enum class MapSource(val label: String) { OPEN_FREE_MAP("標準(OpenFreeMap)"), GSI("地理院地図") }
+enum class MapSource(val label: String) { GSI("標準(地理院地図)"), OPEN_FREE_MAP("OpenFreeMap") }
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -18,7 +18,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit { putInt("restartMeters", v) }
 
     var mapSource: MapSource
-        get() = MapSource.entries.firstOrNull { it.name == sp.getString("map", null) } ?: MapSource.OPEN_FREE_MAP
+        get() = MapSource.entries.firstOrNull { it.name == sp.getString("map", null) } ?: MapSource.GSI
         set(v) = sp.edit { putString("map", v.name) }
 
     var setupSeen: Boolean
