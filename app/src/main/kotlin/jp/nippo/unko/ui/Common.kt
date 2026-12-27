@@ -37,8 +37,18 @@ val FinishRed = Color(0xFFB3261E)
 val RouteBlue = Color(0xFF0B5CAD)
 val StopOrange = Color(0xFFC25700)
 
-private val Light = lightColorScheme(primary = RouteBlue, surface = Color(0xFFFCFCFD), background = Color(0xFFFCFCFD))
-private val Dark = darkColorScheme(primary = Color(0xFF9CCAFF), surface = Color(0xFF111418), background = Color(0xFF111418))
+private val Light = lightColorScheme(
+    primary = RouteBlue,
+    background = Color(0xFFFCFCFD), surface = Color(0xFFFCFCFD), surfaceContainer = Color(0xFFF1F4F8),
+    surfaceContainerHigh = Color(0xFFF1F4F8), surfaceContainerHighest = Color(0xFFECF0F5),
+    secondaryContainer = Color(0xFFD3E4F8), onSecondaryContainer = Color(0xFF0A2A4A),
+)
+private val Dark = darkColorScheme(
+    primary = Color(0xFF9CCAFF),
+    background = Color(0xFF111418), surface = Color(0xFF111418), surfaceContainer = Color(0xFF1D2126),
+    surfaceContainerHigh = Color(0xFF1D2126), surfaceContainerHighest = Color(0xFF252A30),
+    secondaryContainer = Color(0xFF1E4468), onSecondaryContainer = Color(0xFFD3E4F8),
+)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =

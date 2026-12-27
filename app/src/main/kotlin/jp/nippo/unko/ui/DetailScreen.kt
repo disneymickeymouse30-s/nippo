@@ -3,7 +3,6 @@ package jp.nippo.unko.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.core.content.FileProvider
 import jp.nippo.core.Export
 import jp.nippo.core.Gap
@@ -178,7 +178,7 @@ private fun Place(label: String, pos: LatLng?) {
 
 private fun openMaps(context: Context, pos: LatLng) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(googleMapsUrl(pos))))
+        context.startActivity(Intent(Intent.ACTION_VIEW, googleMapsUrl(pos).toUri()))
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "地図を開けるアプリがありません", Toast.LENGTH_LONG).show()
     }

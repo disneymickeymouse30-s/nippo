@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +30,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.compose.ui.unit.sp
 
 @SuppressLint("BatteryLife") // 画面オフ中の継続記録がこのアプリの中心機能のため
@@ -67,7 +67,7 @@ fun SetupScreen(onDone: () -> Unit) {
             "3. 電池の最適化を外す", ready.battery, "必須",
             "スリープ中に記録が止まるのを防ぎます。", "設定する",
         ) {
-            open(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            open(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
         }
         Step(
             "4. 位置情報を「常に許可」", ready.background, "推奨",
@@ -110,7 +110,7 @@ private fun Step(
 }
 
 private fun openAppSettings(context: Context) =
-    open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+    open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
 
 private fun open(context: Context, intent: Intent) {
     try {

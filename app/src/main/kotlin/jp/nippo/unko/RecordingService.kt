@@ -293,6 +293,7 @@ class RecordingService : Service() {
 /** 端末の再起動後とアプリの更新後に、記録中だった運行を再開する。 */
 class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (context.app.db.activeTrip() != null) RecordingService.resume(context)
+        val expected = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
+        if (intent.action in expected && context.app.db.activeTrip() != null) RecordingService.resume(context)
     }
 }
