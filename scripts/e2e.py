@@ -136,7 +136,7 @@ def main():
     time.sleep(120)
 
     pid = sh(f"pidof {PKG}").strip()
-    sh(f"run-as {PKG} kill -9 {pid}")
+    print("強制終了:", pid, sh(f"su 0 kill -9 {pid} 2>&1"))
     killed = time.time()
     while time.time() - killed < 90 and (not service_running() or sh(f"pidof {PKG}").strip() in ("", pid)):
         time.sleep(2)
