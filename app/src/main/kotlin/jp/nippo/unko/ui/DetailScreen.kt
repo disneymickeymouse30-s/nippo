@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -140,22 +139,24 @@ internal fun Timeline(result: TripResult, now: Long, modifier: Modifier = Modifi
     val rows = Export.labeled(result)
     LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 28.dp)) {
         item {
+            val scheme = MaterialTheme.colorScheme
+            val stats = listOf(
+                Triple("距離", km(result.distanceM), scheme.onSurface),
+                Triple("走行", duration(result.total(SegmentType.DRIVE, now)), scheme.primary),
+                Triple("停車", duration(result.total(SegmentType.STOP, now)), scheme.tertiary),
+            )
+            Row(Modifier.fillMaxWidth()) { stats.forEach { Caption(it.first, Modifier.weight(1f)) } }
+            // 数字だけの欄と漢字を含む欄で高さがずれないよう、基準線でそろえる。
             Row(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-                Stat("距離", km(result.distanceM), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                Stat("走行", duration(result.total(SegmentType.DRIVE, now)), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                Stat("停車", duration(result.total(SegmentType.STOP, now)), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                stats.forEach { (_, value, color) ->
+                    Text(value, Modifier.weight(1f).alignByBaseline(), color = color, style = figures(20.sp, FontWeight.Medium), maxLines = 1)
+                }
             }
         }
         itemsIndexed(rows) { i, (label, s) ->
             SegmentRow(label, s, now, result.gaps, last = i == rows.lastIndex) { onFocus(s) }
         }
     }
-}
-
-@Composable
-private fun Stat(label: String, value: String, color: Color, modifier: Modifier) = Column(modifier) {
-    Caption(label)
-    Text(value, color = color, style = figures(20.sp, FontWeight.Medium), maxLines = 1)
 }
 
 @Composable
