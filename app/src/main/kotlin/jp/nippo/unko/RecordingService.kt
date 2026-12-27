@@ -55,6 +55,7 @@ class RecordingService : Service() {
     private var segmenter: Segmenter? = null
     private var clockBase = 0L
     private var lastDeliveredAt = 0L
+    private var intervalMs = 0L
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -141,17 +142,18 @@ class RecordingService : Service() {
         lastDeliveredAt = SystemClock.elapsedRealtime()
         if (fix.timeMs < t.startedAt) return
         app.db.addPoint(t.id, fix)
-        if (s.add(fix)) {
-            requestLocation()
-            updateNotification()
-        }
+        if (s.add(fix)) updateNotification()
+        if (intervalFor(s) != intervalMs) requestLocation()
         publish()
     }
 
+    /** 停車中は電池を節約し、動き出しの兆しがあればすぐ細かい間隔に戻す。 */
+    private fun intervalFor(s: Segmenter?) = if (s?.canSlowDown == true) 15_000L else 2_000L
+
     private fun requestLocation() {
         lastDeliveredAt = SystemClock.elapsedRealtime()
-        val interval = if (segmenter?.currentType == SegmentType.STOP) 5_000L else 2_000L
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
+        intervalMs = intervalFor(segmenter)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
             .setMinUpdateIntervalMillis(1_000)
             .setMaxUpdateDelayMillis(0)
             .setWaitForAccurateLocation(false)

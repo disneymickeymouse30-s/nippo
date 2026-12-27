@@ -88,6 +88,32 @@ class SegmenterTest {
         assertEquals(listOf(DRIVE, STOP), c.run().types())
     }
 
+    @Test fun `停車中の測位が15秒間隔でも、再開は次の測位までに検出する`() {
+        for (offset in 0..14) {
+            val c = Car().drive(300).wait(330).wait(900, step = 15)
+            val s = Segmenter(c.start)
+            c.fixes.forEach { s.add(it) }
+            assertTrue(s.canSlowDown)
+            val left = c.t
+            // 15秒間隔の測位の途中で動き出し、離れた測位が出たら2秒間隔に戻る
+            c.fixes.clear()
+            var fast = false
+            while (s.currentType == STOP) {
+                val step = if (fast) 2 else 15
+                val moving = if (c.t == left) step - offset else step
+                c.t += step * 1000L
+                c.x += 10.0 * moving
+                c.emit()
+                s.add(c.fixes.last())
+                fast = !s.canSlowDown
+            }
+            // 30m進むのに3秒。そこから次の測位まで最大15秒
+            val from = left + offset * 1000L + 3_000
+            assertTrue(s.currentStartMs in from..from + 15_000, "offset=$offset")
+            assertTrue(c.t - s.currentStartMs <= 2_000)
+        }
+    }
+
     @Test fun `R4 次の走行の線は停車地点から始まる`() {
         val r = Car().drive(300).wait(600).drive(300).run()
         assertEquals(r.segments[1].startPos, r.segments[2].startPos)

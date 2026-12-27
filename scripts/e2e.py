@@ -193,7 +193,7 @@ def main():
     c = db()
     start, end, dist, drive, stop = c.execute("select startedAt, endedAt, distanceM, driveMs, stopMs from trip").fetchone()
     note(end is not None and drive + stop == end - start, f"集計: {dist:.0f}m 走行{drive / 1000:.0f}秒 停車{stop / 1000:.0f}秒")
-    note(abs(stop / 1000 - (moved - stopped)) < 15, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
+    note(abs(stop / 1000 - (moved - stopped)) < 25, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
 
     tap("履歴")
     shot("5-history")
