@@ -110,7 +110,7 @@ private fun draw(style: Style, r: TripResult) {
     val gaps = r.gaps.mapNotNull { g -> g.from?.let { a -> g.to?.let { b -> line(listOf(a, b)) } } }
     val dots = r.segments.filter { it.type == SegmentType.STOP }.mapNotNull { it.startPos }.map { dot(it, hex(StopColor)) } +
         listOfNotNull(
-            r.segments.firstNotNullOfOrNull { it.startPos }?.let { dot(it, hex(RouteColor)) },
+            r.segments.firstNotNullOfOrNull { it.startPos }?.let { dot(it, hex(StartColor)) },
             r.segments.lastOrNull()?.takeIf { it.endMs != null }?.endPos?.let { dot(it, hex(EndColor)) },
         )
     val data = mapOf("route" to drives.map { line(it.path) }, "gap" to gaps, "dot" to dots)

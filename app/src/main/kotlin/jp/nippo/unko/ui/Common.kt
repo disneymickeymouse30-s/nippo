@@ -39,8 +39,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** 地図の上に描く色。画面の走行・停車・終了と同じ系統で、地図に負けない濃さにする。 */
-val RouteColor = Color(0xFF17605D)
+/** 地図の上に描く色。経路は、地図の高速道路の緑と紛れない濃紺。地点は画面の開始・停車・終了と同じ系統。 */
+val RouteColor = Color(0xFF1B2E6E)
+val StartColor = Color(0xFF17605D)
 val StopColor = Color(0xFFB0762A)
 val EndColor = Color(0xFF93423A)
 
