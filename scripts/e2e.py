@@ -279,6 +279,7 @@ def release_smoke(apk):
 
 
 try:
+    sh("settings put global hide_error_dialogs 1")  # ホーム画面の応答なし表示などを重ねない
     main() if sys.argv[2] == "trip" else release_smoke(sys.argv[1])
 except Exception as e:  # noqa: BLE001
     note(False, f"中断: {e}")

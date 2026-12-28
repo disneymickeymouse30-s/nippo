@@ -55,7 +55,8 @@ import org.maplibre.geojson.Point
 private const val GSI_STYLE = """{"version":8,"sources":{"gsi":{"type":"raster","tiles":
 ["https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png"],"tileSize":256,"minzoom":5,"maxzoom":18,
 "attribution":"<a href=\"https://maps.gsi.go.jp/development/ichiran.html\">地理院タイル</a>"}},
-"layers":[{"id":"gsi","type":"raster","source":"gsi",
+"layers":[{"id":"bg","type":"background","paint":{"background-color":"#E6EAEB"}},
+{"id":"gsi","type":"raster","source":"gsi",
 "paint":{"raster-saturation":-0.75,"raster-contrast":-0.15,"raster-brightness-min":0.12}}]}"""
 
 /** 通った道、停車地点、開始と終了を描く地図。記録できなかった区間は点線にする。 */
