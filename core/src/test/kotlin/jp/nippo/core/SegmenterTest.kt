@@ -185,6 +185,26 @@ class SegmenterTest {
         assertEquals(7200.0, c.run().distanceM, 60.0)
     }
 
+    @Test fun `開始直後の見当違いの位置は、出発地点にも距離にも入れない`() {
+        for (wrong in listOf(1, 5, 200)) {
+            val c = Car()
+            val real = c.x
+            c.x = 4_000_000.0
+            repeat(wrong) { c.t += 2000; c.emit() }
+            c.x = real
+            val r = c.drive(300).wait(400).drive(300).run()
+            assertEquals(listOf(DRIVE, STOP, DRIVE), r.types(), "wrong=$wrong")
+            assertEquals(7200.0, r.distanceM, 120.0)
+            assertTrue(distanceM(LatLng(35.0, 139.0), r.segments[0].startPos!!) < 100)
+            assertEquals(c.start, r.segments[0].startMs)
+        }
+    }
+
+    @Test fun `開始後しばらくGPSが届かなくても、届いた瞬間に停車とは決めない`() {
+        val c = Car().silence(400, moveM = 3000.0).drive(300)
+        assertEquals(listOf(DRIVE), c.run().types())
+    }
+
     @Test fun `運行全体で時間の隙間も重なりもない`() {
         val c = Car(noiseM = 4.0).drive(600).wait(500).drive(900).wait(120).drive(300).wait(1200).drive(60)
         val r = c.run()

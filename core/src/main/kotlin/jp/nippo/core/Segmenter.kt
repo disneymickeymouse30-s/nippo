@@ -111,9 +111,24 @@ class Segmenter(private val tripStartMs: Long, private val config: SegmentConfig
         if (fix.timeMs <= l.timeMs) return false
         val speed = distanceM(l.pos, fix.pos) / ((fix.timeMs - l.timeMs) / 1000.0)
         // 誤差の範囲内の動きは「飛び」と扱わない。続けて3回なら基準側の誤りとみて受け入れる。
-        if (speed > MAX_SPEED_MPS && distanceM(l.pos, fix.pos) > 100 && ++jumps < 3) return false
+        if (speed > MAX_SPEED_MPS && distanceM(l.pos, fix.pos) > 100) {
+            if (++jumps < 3) return false
+            if (neverMoved) restartFromHere()
+        }
         jumps = 0
         return true
+    }
+
+    /** 測位の開始直後に届いた見当違いの位置を、出発地点として残さない。 */
+    private fun restartFromHere() {
+        moveClusterStart(emptyList(), 0)
+        drivePath.clear()
+        gaps.clear()
+        last = null
+        if (type == SegmentType.STOP) {
+            type = SegmentType.DRIVE
+            stopCenter = null
+        }
     }
 
     private fun isOutside(center: LatLng, fix: Fix): Boolean {
@@ -164,9 +179,7 @@ class Segmenter(private val tripStartMs: Long, private val config: SegmentConfig
 
     private fun confirmStop(): Boolean {
         val now = cluster.last().timeMs
-        if (now - cluster.first().timeMs < config.stopMs && !(neverMoved && now - tripStartMs >= config.stopMs)) {
-            return false
-        }
+        if (now - cluster.first().timeMs < config.stopMs) return false
         val center = medianPos(cluster.filter { now - it.timeMs <= config.stopMs })
         val from = settledIndex(center)
         val startMs = if (neverMoved) tripStartMs else cluster[from].timeMs

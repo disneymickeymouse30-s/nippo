@@ -206,6 +206,7 @@ def main():
     c = db()
     start, end, dist, drive, stop = c.execute("select startedAt, endedAt, distanceM, driveMs, stopMs from trip").fetchone()
     note(end is not None and drive + stop == end - start, f"集計: {dist:.0f}m 走行{drive / 1000:.0f}秒 停車{stop / 1000:.0f}秒")
+    note(1800 < dist < 3300, f"距離が妥当 ({dist:.0f}m)")
     note(abs(stop / 1000 - (moved - stopped)) < 25, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
 
     tap("履歴")
@@ -263,7 +264,10 @@ def release_smoke(apk):
     time.sleep(12)
     shot("8-release-detail")
     route_visible("8-release-detail")
-    note("Googleマップで開く" in dump(), "配布用ビルドで記録と詳細表示が動く")
+    xml = dump()
+    kms = [float(x) for x in re.findall(r"([\d.]+)km", xml)]
+    note("Googleマップで開く" in xml, "配布用ビルドで記録と詳細表示が動く")
+    note(bool(kms) and max(kms) < 1.5, f"距離が妥当 ({kms})")
     for _ in range(2):
         tap("戻る")
     tap("設定")
