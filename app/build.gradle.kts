@@ -19,8 +19,8 @@ android {
         applicationId = "jp.nippo.unko"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.1"
+        versionCode = 5
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -73,7 +73,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
-    implementation("org.maplibre.gl:android-sdk-${project.findProperty("mapVariant") ?: "opengl"}:13.8.1")
+    // OpenGL版(android-sdk-opengl)はエミュレーターでOpenFreeMapの地名が描かれないため、Vulkan版を使う。
+    implementation("org.maplibre.gl:android-sdk-vulkan:13.8.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

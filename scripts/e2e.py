@@ -212,6 +212,25 @@ def main():
     release_smoke(sys.argv[2])
 
 
+def offline_map():
+    """通信できず、地図の控えもない状態でも、経路の線と一覧は見られる。"""
+    for _ in range(2):
+        tap("戻る")
+    tap("設定")
+    tap("OpenFreeMap")
+    sh("svc wifi disable; svc data disable")
+    adb("root")
+    time.sleep(3)
+    sh(f"am force-stop {PKG}; rm -f /data/data/{PKG}/files/mbgl-offline.db*")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("履歴")
+    tap("停車")
+    time.sleep(12)
+    shot("11-offline")
+    sh("svc wifi enable; svc data enable")
+    note("Googleマップで開く" in dump(), "通信なしでも詳細を開ける")
+
+
 def release_smoke(apk):
     """縮小処理をかけた配布用ビルドでも、記録と地図が動くことを確かめる。"""
     adb("uninstall", PKG)
@@ -232,13 +251,14 @@ def release_smoke(apk):
     for _ in range(2):
         tap("戻る")
     tap("設定")
-    tap("OpenFreeMap")
+    tap("地理院地図")
     shot("9-settings")
     tap("戻る")
     tap("履歴")
     tap("停車")
-    time.sleep(45)
-    shot("10-openfreemap")
+    time.sleep(12)
+    shot("10-gsi")
+    offline_map()
 
 
 try:

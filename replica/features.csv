@@ -5,7 +5,7 @@ feature,area,priority,original,clone,notes
 GPSで経路を自動記録,記録,must,yes,yes,要望
 5分間移動なしで停止時刻に遡り停車を開始,区切り判定,must,yes,yes,要望 R1
 30m移動で停車を終了し次の走行を開始,区切り判定,must,yes,yes,要望 R3
-アプリ内の無料地図に経路を表示,地図,must,yes,yes,要望 S04 MapLibreと地理院タイル APIキー不要
+アプリ内の無料地図に経路を表示,地図,must,yes,yes,要望 S04 MapLibreとOpenFreeMap APIキー不要
 走行開始場所のGoogleマップリンク,地図,must,yes,yes,要望 S04 区間ごと
 走行終了場所のGoogleマップリンク,地図,must,yes,yes,要望 S04 区間ごと
 履歴一覧,履歴,must,yes,yes,要望(後から確認)に必要 S03
@@ -19,6 +19,6 @@ KML・GPX・CSVの書き出し,書き出し,should,no,yes,提案 マイマップ
 場所の住所表示,履歴,could,no,no,提案 通信が必要
 Googleマップ本体のタイムラインへの書き込み,地図,could,no,skip,公開手段を確認できていないためアプリ内の地図で代替
 クラウド同期と複数ドライバー管理,共有,could,no,skip,シンプルな構成を優先
-OpenFreeMapへの切り替え,地図,should,no,yes,提案 標準の地図が停止した場合の予備
+地理院地図への切り替え,地図,should,no,yes,提案 標準の地図が停止した場合の予備
 iPhone用のGPX閲覧ページ,iPhone,should,yes,no,要望 無料で実現する代替案
 iPhone用のネイティブアプリ,iPhone,could,yes,skip,無料では7日ごとの入れ直しが必要なため

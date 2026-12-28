@@ -1,5 +1,7 @@
 package jp.nippo.unko.ui
 
+import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -7,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +28,7 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.coalesce
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
@@ -38,6 +42,8 @@ import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -55,14 +61,18 @@ private const val GSI_STYLE = """{"version":8,"sources":{"gsi":{"type":"raster",
 @Composable
 fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: Modifier) {
     val context = LocalContext.current
+    // 地図の描画にはVulkanが必要。非対応の古い機種でも、一覧とリンクは使えるようにする。
+    val supported = remember {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x400003)
+    }
+    if (!supported) {
+        Box(modifier, Alignment.Center) { Caption("この機種では、アプリ内の地図を表示できません") }
+        return
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember {
         MapLibre.getInstance(context)
-        // 調査用(確認後に削除)
-        val exp = context.getSharedPreferences("settings", 0).getBoolean("noLocalGlyph", false)
-        val options = org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context)
-        if (exp) options.localIdeographFontFamilyEnabled(false)
-        MapView(context, options).apply { onCreate(null) }
+        MapView(context).apply { onCreate(null) }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -82,11 +92,24 @@ fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: M
             map = m
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
-            val builder = when (source) {
-                MapSource.OPEN_FREE_MAP -> Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")
-                MapSource.GSI -> Style.Builder().fromJson(GSI_STYLE)
+            val gsi = Style.Builder().fromJson(GSI_STYLE)
+            when (source) {
+                MapSource.GSI -> m.setStyle(gsi) { style = it }
+                MapSource.OPEN_FREE_MAP -> {
+                    // つながらないときは地理院地図に切り替える。どちらも読めなくても経路の線は描ける。
+                    var fallback = false
+                    view.addOnDidFailLoadingMapListener {
+                        if (style == null && !fallback) {
+                            fallback = true
+                            m.setStyle(gsi) { style = it }
+                        }
+                    }
+                    m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) {
+                        useJapaneseNames(it)
+                        style = it
+                    }
+                }
             }
-            m.setStyle(builder) { style = it }
         }
         onDispose {
             lifecycle.removeObserver(observer)
@@ -102,6 +125,13 @@ fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: M
         map?.let { fit(it, focus?.path ?: result.segments.flatMap { s -> s.path }, context.resources.displayMetrics.density) }
     }
     AndroidView({ view }, modifier)
+}
+
+/** 英語と現地語の併記をやめ、日本語名(なければ現地の名前)だけにする。 */
+private fun useJapaneseNames(style: Style) {
+    style.layers.filterIsInstance<SymbolLayer>()
+        .filter { "name:latin" in it.textField.expression?.toString().orEmpty() }
+        .forEach { it.setProperties(textField(coalesce(get("name:ja"), get("name")))) }
 }
 
 private fun draw(style: Style, r: TripResult) {
