@@ -22,6 +22,7 @@ import jp.nippo.core.Segment
 import jp.nippo.core.SegmentType
 import jp.nippo.core.TripResult
 import jp.nippo.unko.MapSource
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
@@ -92,23 +93,13 @@ fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: M
             map = m
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
-            val gsi = Style.Builder().fromJson(GSI_STYLE)
             when (source) {
-                MapSource.GSI -> m.setStyle(gsi) { style = it }
-                MapSource.OPEN_FREE_MAP -> {
-                    // つながらないときは地理院地図に切り替える。どちらも読めなくても経路の線は描ける。
-                    var fallback = false
-                    view.addOnDidFailLoadingMapListener {
-                        if (style == null && !fallback) {
-                            fallback = true
-                            m.setStyle(gsi) { style = it }
-                        }
-                    }
+                MapSource.GSI -> m.setStyle(Style.Builder().fromJson(GSI_STYLE)) { style = it }
+                MapSource.OPEN_FREE_MAP ->
                     m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) {
                         useJapaneseNames(it)
                         style = it
                     }
-                }
             }
         }
         onDispose {
@@ -119,6 +110,13 @@ fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: M
         }
     }
 
+    // OpenFreeMapにつながらないときは地理院地図に切り替える。通信がなくても失敗は通知されないので、時間で判断する。
+    // 地理院地図の書式はアプリ内にあるため、背景が読めなくても経路の線は描ける。
+    LaunchedEffect(map) {
+        val m = map ?: return@LaunchedEffect
+        delay(6_000)
+        if (style == null) m.setStyle(Style.Builder().fromJson(GSI_STYLE)) { style = it }
+    }
     LaunchedEffect(style, result) { style?.let { draw(it, result) } }
     // 記録中の更新で、利用者が動かした地図の位置を戻さない。
     LaunchedEffect(map, focus) {

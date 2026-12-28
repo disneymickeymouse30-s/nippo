@@ -83,6 +83,19 @@ def shot(name):
         print("画像を出力できない:", e)
 
 
+def route_visible(name):
+    """経路の線の色(濃紺)が、地図の範囲に横長に写っているか。"""
+    from PIL import Image
+    im = Image.open(f"{OUT}/{name}.png").convert("RGB")
+    w, h = im.size
+    px = im.load()
+    best = 0
+    for y in range(h // 10, h // 2, 2):
+        n = sum(abs(px[x, y][0] - 27) + abs(px[x, y][1] - 46) + abs(px[x, y][2] - 110) < 40 for x in range(0, w, 4))
+        best = max(best, n / (w / 4))
+    note(best > 0.4, f"経路の線が見える ({name}: 横幅の{best:.0%})")
+
+
 def db():
     # 前回のコピーの一時ファイルと混ざらないよう、毎回新しい場所に置く
     d = tempfile.mkdtemp(dir=OUT)
@@ -200,6 +213,7 @@ def main():
     tap("停車")
     time.sleep(12)
     shot("6-detail")
+    route_visible("6-detail")
     text = dump()
     note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
     tap("Googleマップで開く")
@@ -209,7 +223,6 @@ def main():
     focus = " ".join(sh("dumpsys window | grep mCurrentFocus").split())
     note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
-    release_smoke(sys.argv[2])
 
 
 def offline_map():
@@ -227,6 +240,7 @@ def offline_map():
     tap("停車")
     time.sleep(12)
     shot("11-offline")
+    route_visible("11-offline")
     sh("svc wifi enable; svc data enable")
     note("Googleマップで開く" in dump(), "通信なしでも詳細を開ける")
 
@@ -236,6 +250,7 @@ def release_smoke(apk):
     adb("uninstall", PKG)
     adb("install", "-g", apk, check=True, timeout=180)
     sh(f"dumpsys deviceidle whitelist +{PKG}")
+    threading.Thread(target=feed, daemon=True).start()
     sh(f"am start -W -n {PKG}/.MainActivity")
     tap("準備完了")
     speed[0] = 12
@@ -247,6 +262,7 @@ def release_smoke(apk):
     tap("停車")
     time.sleep(12)
     shot("8-release-detail")
+    route_visible("8-release-detail")
     note("Googleマップで開く" in dump(), "配布用ビルドで記録と詳細表示が動く")
     for _ in range(2):
         tap("戻る")
@@ -258,11 +274,12 @@ def release_smoke(apk):
     tap("停車")
     time.sleep(12)
     shot("10-gsi")
+    route_visible("10-gsi")
     offline_map()
 
 
 try:
-    main()
+    main() if sys.argv[2] == "trip" else release_smoke(sys.argv[1])
 except Exception as e:  # noqa: BLE001
     note(False, f"中断: {e}")
 finally:
