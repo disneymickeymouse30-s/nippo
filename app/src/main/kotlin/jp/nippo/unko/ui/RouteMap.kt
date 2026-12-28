@@ -58,7 +58,11 @@ fun RouteMap(result: TripResult, focus: Segment?, source: MapSource, modifier: M
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember {
         MapLibre.getInstance(context)
-        MapView(context).apply { onCreate(null) }
+        // 調査用(確認後に削除)
+        val exp = context.getSharedPreferences("settings", 0).getBoolean("noLocalGlyph", false)
+        val options = org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context)
+        if (exp) options.localIdeographFontFamilyEnabled(false)
+        MapView(context, options).apply { onCreate(null) }
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
