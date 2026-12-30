@@ -30,7 +30,7 @@ import jp.nippo.unko.MapSource
 import jp.nippo.unko.app
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit, onLog: () -> Unit) {
     val prefs = LocalContext.current.app.prefs
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar("設定", onBack)
@@ -42,7 +42,10 @@ fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit) {
             Choice("走行を再開したとみなす距離", listOf(30, 50, 100), prefs.restartMeters, { "${it}m" }) { prefs.restartMeters = it }
             Caption("時間と距離の変更は、次の運行から使われます。")
             Choice("地図", MapSource.entries, prefs.mapSource, { it.label }) { prefs.mapSource = it }
-            OutlinedButton(onSetup, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp)) { Text("記録の準備を確認する", fontSize = 16.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onSetup, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp)) { Text("記録の準備を確認する", fontSize = 16.sp) }
+                OutlinedButton(onLog, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp)) { Text("動作記録を見る", fontSize = 16.sp) }
+            }
             Caption(
                 "記録はこの端末の中だけに保存されます。地図の表示には通信が必要です。\n" +
                     "地図: OpenFreeMap © OpenMapTiles、Data from OpenStreetMap / 国土地理院「地理院タイル」(色を調整して表示)\n" +

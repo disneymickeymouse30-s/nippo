@@ -27,7 +27,7 @@ data class Trip(
  * 測位の生データだけを保存し、走行と停車の区間はそこから計算する。
  * 途中でアプリが落ちても、保存済みの測位から同じ区間を復元できる。
  */
-class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -45,9 +45,28 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 1) {
                 tripId INTEGER NOT NULL REFERENCES trip(id) ON DELETE CASCADE, t INTEGER NOT NULL,
                 lat REAL NOT NULL, lng REAL NOT NULL, acc REAL NOT NULL, PRIMARY KEY(tripId, t)) WITHOUT ROWID""",
         )
+        createLog(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    private fun createLog(db: SQLiteDatabase) =
+        db.execSQL("CREATE TABLE log(t INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(t, text)) WITHOUT ROWID")
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createLog(db)
+    }
+
+    fun log(line: LogLine) {
+        writableDatabase.execSQL("INSERT OR IGNORE INTO log(t, text) VALUES(?, ?)", arrayOf<Any>(line.timeMs, line.text))
+    }
+
+    /** 新しい順。 */
+    fun logs(): List<LogLine> =
+        readableDatabase.query("log", arrayOf("t", "text"), null, null, null, null, "t DESC")
+            .use { c -> c.map { LogLine(getLong(0), getString(1)) } }
+
+    fun pruneLogs(beforeMs: Long) {
+        writableDatabase.delete("log", "t < ?", arrayOf(beforeMs.toString()))
+    }
 
     fun startTrip(startedAt: Long, stopMinutes: Int, restartMeters: Int): Trip {
         val id = writableDatabase.insertOrThrow(

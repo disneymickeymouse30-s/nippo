@@ -222,8 +222,62 @@ def main():
     acts = sh("dumpsys activity activities")
     links = re.findall(r"dat=https://\S*google\S*", acts)
     focus = " ".join(sh("dumpsys window | grep mCurrentFocus").split())
+    text = logs()
+    print("動作記録:", *text, sep="\n  ")
+    note(any("アプリが止まった" in t for t in text), "動作記録に強制終了が残る")
+    note(any("記録を再開" in t for t in text), "動作記録に再開が残る")
     note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
+
+
+def logs():
+    return [r[0] for r in db().execute("select text from log order by t")]
+
+
+def gps_backup():
+    """Googleの位置情報サービスを止めても、画面を消したまま端末のGPSで 走行→停車→走行 を記録できる。"""
+    adb("install", "-r", "-g", sys.argv[1], check=True, timeout=180)
+    sh(f"dumpsys deviceidle whitelist +{PKG}")
+    sh("cmd location set-location-enabled true")
+    threading.Thread(target=feed, daemon=True).start()
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("準備完了")
+    speed[0] = 12
+    tap("運行開始")
+    time.sleep(20)
+    before = len(points())
+    print("Google停止:", sh("su 0 pm disable-user --user 0 com.google.android.gms 2>&1; su 0 am force-stop com.google.android.gms 2>&1"))
+    note("com.google.android.gms" in sh("pm list packages -d"), "Googleの位置情報サービスを止めた")
+    mode = sleep_device()
+    note(mode == "IDLE", f"画面オフでDozeに入った ({mode})")
+    time.sleep(60)
+    speed[0] = 0
+    stopped = time.time()
+    time.sleep(330)
+    speed[0] = 12
+    moved = time.time()
+    time.sleep(60)
+    speed[0] = 0
+    p = points()
+    biggest = max((b - a) / 1000 for a, b in zip(p, p[1:]))
+    note(len(p) > before + 50 and biggest < 60, f"GPSだけで記録が続いた (測位 {before}→{len(p)}件、最大の間隔 {biggest:.1f}秒)")
+    sh("su 0 pm enable com.google.android.gms")
+    wake()
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(3)
+    tap("運行終了")
+    tap("終了する")
+    dist, stop = db().execute("select distanceM, stopMs from trip").fetchone()
+    note(1100 < dist < 2600, f"距離が妥当 ({dist:.0f}m)")
+    note(abs(stop / 1000 - (moved - stopped)) < 25, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
+    text = logs()
+    print("動作記録:", *text, sep="\n  ")
+    note(any("GPSを直接利用(" in t for t in text), "動作記録に切り替えが残る")
+    note(any("深いスリープに入った" in t for t in text), "動作記録にスリープが残る")
+    tap("設定")
+    shot("12-settings")
+    tap("動作記録を見る")
+    shot("13-log")
 
 
 def offline_map():
@@ -273,6 +327,9 @@ def release_smoke(apk):
     tap("設定")
     tap("地理院地図")
     shot("9-settings")
+    tap("動作記録を見る")
+    note("運行終了" in dump(), "配布用ビルドで動作記録を表示できる")
+    tap("戻る")
     tap("戻る")
     tap("履歴")
     tap("停車")
@@ -284,7 +341,7 @@ def release_smoke(apk):
 
 try:
     sh("settings put global hide_error_dialogs 1")  # ホーム画面の応答なし表示などを重ねない
-    main() if sys.argv[2] == "trip" else release_smoke(sys.argv[1])
+    {"trip": main, "backup": gps_backup, "release": lambda: release_smoke(sys.argv[1])}[sys.argv[2]]()
 except Exception as e:  # noqa: BLE001
     note(False, f"中断: {e}")
 finally:

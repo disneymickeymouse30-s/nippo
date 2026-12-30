@@ -233,7 +233,8 @@ class Segmenter(private val tripStartMs: Long, private val config: SegmentConfig
     companion object {
         /** これより長く測位がなければ「記録なし」と表示する。 */
         const val GAP_MS = 60_000L
-        private const val MAX_ACCURACY_M = 50f
+        /** これより誤差の大きい測位は経路に使わない。 */
+        const val MAX_ACCURACY_M = 50f
         private const val MAX_SPEED_MPS = 70.0
         private const val SETTLE_M = 15.0
         private const val SETTLE_BREAK_FIXES = 3

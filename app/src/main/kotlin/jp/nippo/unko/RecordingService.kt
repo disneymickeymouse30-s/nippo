@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
@@ -20,6 +22,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.core.location.LocationRequestCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -29,9 +34,11 @@ import com.google.android.gms.location.Priority
 import jp.nippo.core.Fix
 import jp.nippo.core.SegmentType
 import jp.nippo.core.Segmenter
+import jp.nippo.core.SourcePicker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executor
 
 data class LiveState(
     val tripId: Long,
@@ -57,24 +64,53 @@ class RecordingService : Service() {
     private var lastDeliveredAt = 0L
     private var intervalMs = 0L
 
-    private val callback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            result.locations.forEach {
-                if (it.hasAccuracy()) {
-                    onFix(Fix(clockBase + it.elapsedRealtimeNanos / 1_000_000, it.latitude, it.longitude, it.accuracy))
-                }
-            }
-        }
-    }
+    private lateinit var gps: LocationManager
+    private var picker = SourcePicker(0)
+    private var gpsRunning = false
+    private var stats = FixStats()
+    private var lastTickAt = 0L
+    private var lastSummaryAt = 0L
 
-    /** 測位が2分以上届かなければ、要求を出し直す。 */
+    private val callback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) = result.locations.forEach { onLocation(it, fromGps = false) }
+    }
+    private val gpsListener = LocationListenerCompat { onLocation(it, fromGps = true) }
+    private val events = Diagnostics.receiver(::log)
+
+    /** 測位の途切れ、端末による処理の停止を見張り、立て直す。 */
     private val watchdog = object : Runnable {
         override fun run() {
             if (trip == null) return
-            if (SystemClock.elapsedRealtime() - lastDeliveredAt > 120_000) requestLocation()
-            handler.postDelayed(this, 60_000)
+            val now = SystemClock.elapsedRealtime()
+            val stalled = now - lastTickAt - TICK_MS
+            if (stalled > 30_000) log("端末が約${stalled / 1000}秒、アプリの処理を止めていた")
+            lastTickAt = now
+            if (stalled > 30_000 || now - lastDeliveredAt > 120_000) {
+                log("測位を要求し直した")
+                requestLocation()
+            }
+            if (picker.check(now, intervalMs)) switchBackup(now)
+            if (now - lastSummaryAt >= 60_000) {
+                log("${stats.summary()} [${Diagnostics.state(this@RecordingService)}]")
+                stats = FixStats()
+                lastSummaryAt = now
+            }
+            handler.postDelayed(this, TICK_MS)
         }
     }
+
+    private fun switchBackup(now: Long) {
+        log(
+            when {
+                !picker.backup -> "端末のGPSの直接利用をやめた(Googleの位置が安定)"
+                picker.missing(now, intervalMs) -> "端末のGPSを直接利用(Googleから使える位置が届かない)"
+                else -> "端末のGPSを直接利用(同じ位置が続いている)"
+            },
+        )
+        requestGps()
+    }
+
+    private fun log(text: String) = app.db.log(LogLine(System.currentTimeMillis(), text))
 
     override fun onBind(intent: Intent?) = null
 
@@ -83,6 +119,8 @@ class RecordingService : Service() {
         thread = HandlerThread("recording").apply { start() }
         handler = Handler(thread.looper)
         fused = LocationServices.getFusedLocationProviderClient(this)
+        gps = getSystemService(LocationManager::class.java)
+        ContextCompat.registerReceiver(this, events, Diagnostics.events, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "unko:recording")
             .apply { setReferenceCounted(false) }
@@ -102,6 +140,7 @@ class RecordingService : Service() {
         } catch (e: Exception) {
             // 裏からの再開で権限が足りない場合など。利用者に開いてもらえば再開できる。
             Log.w(TAG, "フォアグラウンドで開始できない", e)
+            handler.post { log("記録を再開できない: ${e.javaClass.simpleName}") }
             notifyStopped(this)
             stopSelf()
             return START_NOT_STICKY
@@ -129,20 +168,38 @@ class RecordingService : Service() {
         // 記録中に端末の時計が変更されても、時刻が逆戻りしないようにする。
         val elapsed = SystemClock.elapsedRealtime()
         clockBase = maxOf(System.currentTimeMillis(), (s.lastFixMs ?: 0L) + 1) - elapsed
+        app.db.pruneLogs(System.currentTimeMillis() - LOG_KEEP_MS)
+        Diagnostics.exits(this, t.startedAt).forEach(app.db::log)
+        log((if (create) "運行開始" else "記録を再開") + " [${Diagnostics.state(this)}]")
+        picker = SourcePicker(elapsed)
+        lastTickAt = elapsed
+        lastSummaryAt = elapsed
         requestLocation()
         handler.removeCallbacks(watchdog)
-        handler.postDelayed(watchdog, 60_000)
+        handler.postDelayed(watchdog, TICK_MS)
         publish()
         updateNotification()
+    }
+
+    private fun onLocation(l: Location, fromGps: Boolean) {
+        if (trip == null || !l.hasAccuracy()) return
+        val now = SystemClock.elapsedRealtime()
+        val fix = Fix(clockBase + l.elapsedRealtimeNanos / 1_000_000, l.latitude, l.longitude, l.accuracy)
+        val use = if (fromGps) picker.onGps(fix, now, intervalMs) else picker.onFused(fix, now, intervalMs)
+        if (!fromGps) lastDeliveredAt = now
+        stats.add(fromGps, l.accuracy, use)
+        if (use) onFix(fix)
     }
 
     private fun onFix(fix: Fix) {
         val t = trip ?: return
         val s = segmenter ?: return
-        lastDeliveredAt = SystemClock.elapsedRealtime()
         if (fix.timeMs < t.startedAt) return
         app.db.addPoint(t.id, fix)
-        if (s.add(fix)) updateNotification()
+        if (s.add(fix)) {
+            log(if (s.currentType == SegmentType.STOP) "停車と判定" else "走行と判定")
+            updateNotification()
+        }
         if (intervalFor(s) != intervalMs) requestLocation()
         publish()
     }
@@ -159,7 +216,10 @@ class RecordingService : Service() {
             .setWaitForAccurateLocation(false)
             .build()
         try {
-            fused.requestLocationUpdates(request, callback, thread.looper)
+            fused.requestLocationUpdates(request, callback, thread.looper).addOnFailureListener(executor) {
+                log("Googleの位置情報サービスを使えない: ${it.message}")
+            }
+            requestGps()
         } catch (e: SecurityException) {
             Log.w(TAG, "位置情報の権限がない", e)
             notifyStopped(this)
@@ -167,8 +227,35 @@ class RecordingService : Service() {
         }
     }
 
-    private fun finish(at: Long) {
+    private val executor = Executor { handler.post(it) }
+
+    /** 予備のGPSを、必要なときだけ動かす。 */
+    @SuppressLint("MissingPermission") // 直前の requestLocation で確かめている
+    private fun requestGps() {
+        if (!picker.backup) {
+            if (gpsRunning) LocationManagerCompat.removeUpdates(gps, gpsListener)
+            gpsRunning = false
+            return
+        }
+        if (!LocationManagerCompat.hasProvider(gps, LocationManager.GPS_PROVIDER)) return
+        // 高精度を明示する。Android 15以降、静止中のスリープで測位を止められないための条件。
+        val request = LocationRequestCompat.Builder(intervalMs)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .setMinUpdateIntervalMillis(1_000)
+            .build()
+        LocationManagerCompat.requestLocationUpdates(gps, LocationManager.GPS_PROVIDER, request, executor, gpsListener)
+        gpsRunning = true
+    }
+
+    private fun stopLocation() {
         fused.removeLocationUpdates(callback)
+        LocationManagerCompat.removeUpdates(gps, gpsListener)
+        gpsRunning = false
+    }
+
+    private fun finish(at: Long) {
+        stopLocation()
+        log("運行終了")
         (trip ?: app.db.activeTrip())?.let { app.db.finishTrip(it, at) }
         trip = null
         segmenter = null
@@ -209,7 +296,9 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
-        fused.removeLocationUpdates(callback)
+        unregisterReceiver(events)
+        stopLocation()
+        if (trip != null) log("記録サービスが端末に終了された")
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
         if (wakeLock.isHeld) wakeLock.release()
@@ -219,6 +308,8 @@ class RecordingService : Service() {
 
     companion object {
         private const val TAG = "Recording"
+        private const val TICK_MS = 5_000L
+        private const val LOG_KEEP_MS = 14 * 86_400_000L
         private const val ACTION_START = "start"
         private const val ACTION_RESUME = "resume"
         private const val ACTION_FINISH = "finish"

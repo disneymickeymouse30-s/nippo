@@ -22,3 +22,5 @@ Googleマップ本体のタイムラインへの書き込み,地図,could,no,ski
 地理院地図への切り替え,地図,should,no,yes,提案 標準の地図が停止した場合の予備
 iPhone用のGPX閲覧ページ,iPhone,should,yes,no,要望 無料で実現する代替案
 iPhone用のネイティブアプリ,iPhone,could,yes,skip,無料では7日ごとの入れ直しが必要なため
+端末のGPSによる予備の測位,記録,must,no,yes,Googleの位置が届かない・変わらないとき
+動作記録の表示と共有,設定,should,no,yes,途切れの原因調査用 場所は含まない

@@ -50,11 +50,21 @@ class ScreenTest {
     }
 
     @Test fun `設定を選ぶと保存される`() {
-        rule.setContent { AppTheme { androidx.compose.material3.Surface { SettingsScreen({}, {}) } } }
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { SettingsScreen({}, {}, {}) } } }
         rule.onNodeWithText("10分").performClick()
         rule.waitForIdle()
         assert(context.prefs.stopMinutes == 10)
         shot("settings")
+    }
+
+    @Test fun `動作記録の一覧`() {
+        val t = 1_798_329_600_000
+        context.db.log(LogLine(t, "運行開始 [画面オン・電池80%]"))
+        context.db.log(LogLine(t + 60_000, "Google 30件(使用30) 誤差4〜9m [画面オフ・電池80%]"))
+        context.db.log(LogLine(t + 75_000, "端末のGPSを直接利用(Googleから使える位置が届かない)"))
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { jp.nippo.unko.ui.LogScreen {} } } }
+        rule.waitUntil(5000) { rule.onAllNodes(androidx.compose.ui.test.hasText("運行開始", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shot("log")
     }
 
     /** 時刻、停車、記録なしを含む運行を2件作る。 */

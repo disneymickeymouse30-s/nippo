@@ -131,6 +131,7 @@ fun month(ms: Long) = format("yyyy年M月", ms)
 fun day(ms: Long) = format("d", ms)
 fun weekday(ms: Long) = format("E", ms)
 fun clock(ms: Long) = format("H:mm", ms)
+fun stamp(ms: Long) = format("M/d H:mm:ss", ms)
 fun fileStamp(ms: Long) = format("yyyyMMdd-HHmm", ms)
 fun km(m: Double) = String.format(Locale.US, "%.1fkm", m / 1000)
 

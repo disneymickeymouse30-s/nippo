@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 35]
-        part: [trip, release]
+        part: [trip, backup, release]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -51,7 +51,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 scripts/e2e.py ${{ matrix.part == 'trip' && 'debug/app-debug.apk' || 'release/app-release.apk' }} ${{ matrix.part }}
+          script: python3 scripts/e2e.py ${{ matrix.part == 'release' && 'release/app-release.apk' || 'debug/app-debug.apk' }} ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

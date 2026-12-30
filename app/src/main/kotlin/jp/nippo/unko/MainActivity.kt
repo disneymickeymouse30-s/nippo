@@ -17,13 +17,14 @@ import jp.nippo.unko.ui.AppTheme
 import jp.nippo.unko.ui.DetailScreen
 import jp.nippo.unko.ui.HistoryScreen
 import jp.nippo.unko.ui.HomeScreen
+import jp.nippo.unko.ui.LogScreen
 import jp.nippo.unko.ui.SettingsScreen
 import jp.nippo.unko.ui.SetupScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Screen { HOME, SETUP, HISTORY, DETAIL, SETTINGS }
+private enum class Screen { HOME, SETUP, HISTORY, DETAIL, SETTINGS, LOG }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
                         screen = when (screen) {
                             Screen.DETAIL -> Screen.HISTORY
                             Screen.SETUP -> setupFrom
+                            Screen.LOG -> Screen.SETTINGS
                             else -> Screen.HOME
                         }
                     }
@@ -59,7 +61,9 @@ class MainActivity : ComponentActivity() {
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = back,
                             onSetup = { setupFrom = Screen.SETTINGS; screen = Screen.SETUP },
+                            onLog = { screen = Screen.LOG },
                         )
+                        Screen.LOG -> LogScreen(onBack = back)
                     }
                 }
             }

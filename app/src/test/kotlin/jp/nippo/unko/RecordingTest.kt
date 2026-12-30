@@ -59,6 +59,49 @@ class RecordingTest {
         assertEquals(0, context.db.points(trip.id).size)
     }
 
+    @Test fun `前の版のデータベースを更新しても履歴が残る`() {
+        val name = context.getDatabasePath("unko.db")
+        context.db.close()
+        name.delete()
+        val trip = Db(context).use { seed2(it) }
+        android.database.sqlite.SQLiteDatabase.openDatabase(name.path, null, 0).use {
+            it.execSQL("DROP TABLE log")
+            it.version = 1
+        }
+        Db(context).use {
+            assertEquals(1, it.points(trip.id).size)
+            it.log(LogLine(1, "a"))
+            it.log(LogLine(1, "a"))
+            assertEquals(1, it.logs().size)
+        }
+    }
+
+    private fun seed2(db: Db) = db.startTrip(1_800_000_000_000, 5, 30).also { db.addPoint(it.id, Fix(it.startedAt + 1, 35.0, 139.0, 8f)) }
+
+    @Test fun `Googleの位置が届かなければ端末のGPSで記録する`() {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val trip = context.db.startTrip(System.currentTimeMillis() - 1000, 5, 30)
+        val lm = shadowOf(context.getSystemService(android.location.LocationManager::class.java))
+        lm.setProviderEnabled("gps", true)
+        val controller = Robolectric.buildService(RecordingService::class.java).create()
+        controller.get().onStartCommand(null, 0, 1)
+        waitFor { RecordingService.state.value != null }
+        val worker = org.robolectric.shadows.ShadowLooper.getAllLoopers().first { it.thread.name == "recording" }
+        shadowOf(worker).idleFor(java.time.Duration.ofSeconds(20))
+        assertTrue(context.db.logs().any { "GPSを直接利用" in it.text })
+        lm.simulateLocation(
+            android.location.Location("gps").apply {
+                latitude = 35.0; longitude = 139.0; accuracy = 8f
+                time = System.currentTimeMillis()
+                elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+            },
+        )
+        shadowOf(worker).idle()
+        waitFor { context.db.points(trip.id).size == 1 }
+        controller.destroy()
+        assertTrue(context.db.logs().any { "端末に終了された" in it.text })
+    }
+
     @Test fun `落ちた後に再開すると停車中の状態まで復元し、終了できる`() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         val trip = seed(System.currentTimeMillis() - 800_000)
