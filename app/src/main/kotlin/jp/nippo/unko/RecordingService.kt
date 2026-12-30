@@ -247,9 +247,10 @@ class RecordingService : Service() {
         gpsRunning = true
     }
 
+    @SuppressLint("MissingPermission") // 受信をやめるだけなので、権限がなくても呼べる
     private fun stopLocation() {
         fused.removeLocationUpdates(callback)
-        LocationManagerCompat.removeUpdates(gps, gpsListener)
+        if (gpsRunning) LocationManagerCompat.removeUpdates(gps, gpsListener)
         gpsRunning = false
     }
 
