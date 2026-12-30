@@ -54,6 +54,8 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
     val ready = rememberReadiness()
     val now = rememberNow()
     var confirm by rememberSaveable { mutableStateOf(false) }
+    var askBattery by rememberSaveable { mutableStateOf(false) }
+    val forceStoppedAt = remember(live?.tripId) { context.app.prefs.forceStoppedAt }
 
     // サービスが止まっていても、終了していない運行があれば「運行終了」を押せるようにする。
     var active by remember { mutableStateOf<Trip?>(null) }
@@ -89,6 +91,7 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val warning = when {
+                forceStoppedAt > 0 -> "${date(forceStoppedAt)} ${clock(forceStoppedAt)}に、運行中のアプリが強制停止されました。端末の省電力機能の可能性があります"
                 !ready.location -> "位置情報が許可されていないため、記録できません"
                 !ready.locationOn -> "端末の位置情報がオフです。オンにしてください"
                 ready.powerSaveBlocks -> "省電力モードがオンです。画面を消すと記録が途切れることがあります"
@@ -96,7 +99,7 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
                 else -> null
             }
             if (warning != null) {
-                Surface(onClick = onSetup, shape = ButtonShape, color = MaterialTheme.colorScheme.errorContainer) {
+                Surface(onClick = { context.app.prefs.forceStoppedAt = 0; onSetup() }, shape = ButtonShape, color = MaterialTheme.colorScheme.errorContainer) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                         Text(warning, fontSize = 15.sp)
                         Text("準備画面を開く", fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -104,7 +107,11 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
                 }
             }
             BigButton("運行開始", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, enabled = !recording) {
-                if (ready.location) RecordingService.start(context) else onSetup()
+                when {
+                    !ready.location -> onSetup()
+                    !ready.battery -> askBattery = true
+                    else -> RecordingService.start(context)
+                }
             }
             BigButton("運行終了", MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError, enabled = recording) {
                 confirm = true
@@ -112,6 +119,15 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
         }
     }
 
+    if (askBattery) {
+        AlertDialog(
+            onDismissRequest = { askBattery = false },
+            title = { Text("電池の設定が済んでいません") },
+            text = { Text("このまま始めると、画面を消したあとに端末がアプリを止め、記録が途切れることがあります。") },
+            confirmButton = { TextButton({ askBattery = false; onSetup() }) { Text("設定する") } },
+            dismissButton = { TextButton({ askBattery = false; RecordingService.start(context) }) { Text("このまま開始") } },
+        )
+    }
     if (confirm) {
         val last = lastPointAt
         val stale = last != null && now - last > 10 * 60_000

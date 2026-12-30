@@ -298,6 +298,7 @@ def offline_map():
     route_visible("11-offline")
     sh("svc wifi enable; svc data enable")
     note("Googleマップで開く" in dump(), "通信なしでも詳細を開ける")
+    force_stopped()
 
 
 def release_smoke(apk):
@@ -337,6 +338,32 @@ def release_smoke(apk):
     shot("10-gsi")
     route_visible("10-gsi")
     offline_map()
+
+
+def force_stopped():
+    """運行中に強制停止されたら、次に開いたときに知らせて記録を再開する。"""
+    sh(f"am force-stop {PKG}; am start -W -n {PKG}/.MainActivity")
+    tap("運行開始")
+    time.sleep(8)
+    sh(f"am force-stop {PKG}")
+    time.sleep(5)
+    note(not service_running(), "強制停止で記録が止まる")
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(6)
+    note("強制停止されました" in dump(), "強制停止されたことを画面で知らせる")
+    note(service_running(), "開くと記録を再開する")
+    shot("14-force-stopped")
+    tap("準備画面を開く")
+    shot("15-setup")
+    sh("input keyevent 4")
+    time.sleep(2)
+    note("強制停止されました" not in dump(), "確かめた後は知らせを消す")
+    tap("運行終了")
+    tap("終了する")
+    sh(f"dumpsys deviceidle whitelist -{PKG}; am force-stop {PKG}; am start -W -n {PKG}/.MainActivity")
+    tap("運行開始")
+    note("電池の設定が済んでいません" in dump() and not service_running(), "電池の設定が未完了なら開始前に確かめる")
+    shot("16-battery")
 
 
 try:

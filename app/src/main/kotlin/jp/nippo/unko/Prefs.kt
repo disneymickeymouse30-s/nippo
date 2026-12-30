@@ -21,6 +21,11 @@ class Prefs(context: Context) {
         get() = MapSource.entries.firstOrNull { it.name == sp.getString("map", null) } ?: MapSource.OPEN_FREE_MAP
         set(v) = sp.edit { putString("map", v.name) }
 
+    /** 運行中に強制停止された時刻。利用者が準備画面を開いて確かめたら 0 に戻す。 */
+    var forceStoppedAt: Long
+        get() = sp.getLong("forceStoppedAt", 0)
+        set(v) = sp.edit { putLong("forceStoppedAt", v) }
+
     var setupSeen: Boolean
         get() = sp.getBoolean("setupSeen", false)
         set(v) = sp.edit { putBoolean("setupSeen", v) }

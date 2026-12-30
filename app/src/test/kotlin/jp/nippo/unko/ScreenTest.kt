@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -41,6 +42,20 @@ class ScreenTest {
         rule.onNodeWithText("運行開始").assertIsEnabled()
         rule.onNodeWithText("運行終了").assertIsNotEnabled()
         shot("home")
+    }
+
+    @Test fun `電池の設定が未完了なら、開始の前に確かめる`() {
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        context.prefs.forceStoppedAt = 1_798_329_600_000
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { HomeScreen({}, {}, {}) } } }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("強制停止されました", substring = true).assertExists()
+        shot("home-stopped")
+        rule.onNodeWithText("運行開始").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("電池の設定が済んでいません").assertExists()
+        assert(shadowOf(context as android.app.Application).nextStartedService == null)
     }
 
     @Test fun `準備画面`() {

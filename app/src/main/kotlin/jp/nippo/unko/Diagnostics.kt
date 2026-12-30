@@ -94,11 +94,21 @@ object Diagnostics {
     /** [sinceMs] 以降にアプリが終了した時刻と理由。アプリが動いていない間のことも端末が覚えている。 */
     fun exits(context: Context, sinceMs: Long): List<LogLine> {
         if (Build.VERSION.SDK_INT < 30) return emptyList()
-        return context.getSystemService(ActivityManager::class.java)
-            .getHistoricalProcessExitReasons(null, 0, 20)
-            .filter { it.timestamp >= sinceMs }
-            .map { LogLine(it.timestamp, "アプリが止まった: ${reason(it)}") }
+        return history(context, sinceMs).map { LogLine(it.timestamp, "アプリが止まった: ${reason(it)}") }
     }
+
+    /** [sinceMs] 以降で最後に強制停止された時刻。アプリの更新による停止は除く。 */
+    fun lastForceStop(context: Context, sinceMs: Long): Long? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return history(context, sinceMs)
+            .filter { it.reason == ApplicationExitInfo.REASON_USER_REQUESTED && "installPackage" !in it.description.orEmpty() }
+            .maxOfOrNull { it.timestamp }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private fun history(context: Context, sinceMs: Long) =
+        context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(null, 0, 20).filter { it.timestamp >= sinceMs }
 
     @androidx.annotation.RequiresApi(30)
     private fun reason(e: ApplicationExitInfo): String {
@@ -107,7 +117,7 @@ object Diagnostics {
             ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "アプリの異常"
             ApplicationExitInfo.REASON_LOW_MEMORY -> "メモリー不足"
             ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "端末が使いすぎと判断"
-            ApplicationExitInfo.REASON_USER_REQUESTED -> "利用者の操作(強制停止など)"
+            ApplicationExitInfo.REASON_USER_REQUESTED -> "端末の省電力機能か、利用者の操作による強制停止"
             ApplicationExitInfo.REASON_USER_STOPPED -> "利用者の切り替え"
             ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "権限の変更"
             ApplicationExitInfo.REASON_SIGNALED -> "外部から終了"

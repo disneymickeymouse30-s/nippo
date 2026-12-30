@@ -170,6 +170,7 @@ class RecordingService : Service() {
         clockBase = maxOf(System.currentTimeMillis(), (s.lastFixMs ?: 0L) + 1) - elapsed
         app.db.pruneLogs(System.currentTimeMillis() - LOG_KEEP_MS)
         Diagnostics.exits(this, t.startedAt).forEach(app.db::log)
+        Diagnostics.lastForceStop(this, maxOf(t.startedAt, s.lastFixMs ?: 0L))?.let { app.prefs.forceStoppedAt = it }
         log((if (create) "運行開始" else "記録を再開") + " [${Diagnostics.state(this)}]")
         picker = SourcePicker(elapsed)
         lastTickAt = elapsed

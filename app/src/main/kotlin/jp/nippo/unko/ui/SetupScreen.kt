@@ -87,16 +87,29 @@ fun SetupScreen(onDone: () -> Unit) {
         ) {
             request.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
         }
-        Caption(
-            "機種によっては、メーカー独自の省電力機能がアプリを止めることがあります。" +
-                "記録が途切れる場合は、端末の設定でこのアプリの電池使用を「制限なし」にしてください。",
-            Modifier.padding(vertical = 18.dp),
-        )
+        Column(Modifier.padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("メーカー独自の省電力機能", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Caption(
+                "上の設定が済んでいても、機種によっては画面を消したあとにアプリを強制停止することがあります。" +
+                    "止められると、アプリを開くまで記録できません。次の設定も確かめてください(名前は機種で異なります)。",
+            )
+            Caption(makerSteps(Build.MANUFACTURER))
+            OutlinedButton({ openAppSettings(context) }, shape = RoundedCornerShape(10.dp)) { Text("このアプリの設定を開く") }
+        }
         if (ready.complete) {
             Button(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = RoundedCornerShape(14.dp)) { Text("準備完了", fontSize = 18.sp) }
         } else {
             OutlinedButton(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = RoundedCornerShape(14.dp)) { Text("あとで設定する", fontSize = 18.sp) }
         }
+    }
+}
+
+internal fun makerSteps(maker: String): String {
+    val common = "・電池の使用を「制限なし」にする\n・「自動起動」や「バックグラウンドでの実行」があれば許可する"
+    return if (maker.lowercase() in listOf("nubia", "zte")) {
+        "$common\n・端末の「設定」→「バッテリー」→「アプリの最適化」で、このアプリを手動の管理に変え、制限をすべて外す"
+    } else {
+        "$common\n・「スリープ中のアプリ」などの一覧があれば、このアプリを外す"
     }
 }
 
