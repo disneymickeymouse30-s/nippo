@@ -184,7 +184,10 @@ class RecordingService : Service() {
     private fun onLocation(l: Location, fromGps: Boolean) {
         if (trip == null || !l.hasAccuracy()) return
         val now = SystemClock.elapsedRealtime()
-        val fix = Fix(clockBase + l.elapsedRealtimeNanos / 1_000_000, l.latitude, l.longitude, l.accuracy)
+        // 端末によっては、GPSの経過時刻に未来の値(現在の日時など)が入る。その1件で以後の記録が崩れるため、受け取った時刻を使う。
+        val measured = l.elapsedRealtimeNanos / 1_000_000
+        val at = if (measured in 1..now + 1_000) measured else now
+        val fix = Fix(clockBase + at, l.latitude, l.longitude, l.accuracy)
         val use = if (fromGps) picker.onGps(fix, now, intervalMs) else picker.onFused(fix, now, intervalMs)
         if (!fromGps) lastDeliveredAt = now
         stats.add(fromGps, l.accuracy, use)

@@ -98,6 +98,19 @@ class RecordingTest {
         )
         shadowOf(worker).idle()
         waitFor { context.db.points(trip.id).size == 1 }
+        // 経過時刻に現在の日時が入った測位も、受け取った時刻で記録する
+        shadowOf(worker).idleFor(java.time.Duration.ofSeconds(5))
+        lm.simulateLocation(
+            android.location.Location("gps").apply {
+                latitude = 35.0; longitude = 139.0001; accuracy = 8f
+                time = System.currentTimeMillis()
+                elapsedRealtimeNanos = 1_800_000_000_000_000_000
+            },
+        )
+        shadowOf(worker).idle()
+        waitFor { context.db.points(trip.id).size == 2 }
+        val (a, b) = context.db.points(trip.id).map { it.timeMs }
+        assertTrue("間隔 ${b - a}", b - a in 1_000..10_000)
         controller.destroy()
         assertTrue(context.db.logs().any { "端末に終了された" in it.text })
     }
