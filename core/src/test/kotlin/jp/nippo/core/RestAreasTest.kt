@@ -46,7 +46,7 @@ class RestAreasTest {
         assertEquals(30.0, distanceToAreaM(at(330.0, 100.0), u), 0.5)
     }
 
-    /** 座標は、敷地のデータとは別の出どころ(施設内の店舗など)から取った。 */
+    /** 座標は、敷地のデータとは別の出どころ(施設内の店舗や、公式サイトの地図)から取った。 */
     @Test
     fun `実在のSA・PAの座標から名前が分かる`() {
         for ((name, p) in listOf(
@@ -58,6 +58,10 @@ class RestAreasTest {
             "与島PA" to LatLng(34.38566, 133.81578),
             "伊芸SA(下り)" to LatLng(26.46030, 127.87103),
             "本吉PA" to LatLng(38.80202, 141.53791),
+            "永福PA(上り)" to LatLng(35.66823, 139.64373),
+            "高石PA" to LatLng(34.54097, 135.43446),
+            "前開PA(西行き)" to LatLng(34.69742, 135.05321),
+            "白川PA(東行き)" to LatLng(34.71451, 135.10855),
         )) assertEquals(name, RestAreas.japan.at(p))
         assertNull(RestAreas.japan.at(LatLng(35.68124, 139.76712)), "東京駅")
     }
@@ -70,7 +74,7 @@ class RestAreasTest {
         assertTrue(lines.size > 950, "${lines.size}件")
         for (l in lines) {
             val (name, shape) = l.split('\t')
-            assertTrue(Regex(".+[SP]A(\\(.+\\))?").matches(name), name)
+            assertTrue(Regex(".+([SP]A|展望所|オアシス)(\\(.+\\))?").matches(name), name)
             val points = shape.split(' ').map { v -> v.split(',').map(String::toDouble) }
             assertTrue(points.size >= 3 && points.all { (lat, lng) -> lat in 24.0..45.6 && lng in 122.9..146.0 }, name)
         }

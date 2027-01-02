@@ -36,6 +36,7 @@ Googleの位置情報サービスから位置が届かないときや同じ位�
 | `app/` | アプリ本体。`RecordingService` が記録を担当 |
 | `core/src/main/resources/sapa.tsv` | 全国のSA・PAの名前と敷地の形 |
 | `scripts/sapa.py` | SA・PAのデータを作り直すスクリプト。使い方はファイルの先頭 |
+| `scripts/sapa_check.py` | SA・PAの名前を、高速道路会社の公式の一覧と照合するスクリプト |
 | `scripts/e2e.py` | エミュレーターでの通しテスト(スリープ、強制終了、再起動を含む) |
 | `replica/` | 計画書と機能一覧 |
 
@@ -49,5 +50,5 @@ Googleの位置情報サービスから位置が届かないときや同じ位�
 
 ## 使っているデータ
 
-- SA・PAの名前と敷地(`sapa.tsv`): © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors。このファイルは[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)で利用できます。
+- SA・PAの名前と敷地(`sapa.tsv`): © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors。このファイルは[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)で利用できます。名前は2027年1月に、ドラぷら、首都高、阪神高速の公式の一覧と照合しました。
 - 地図: [OpenFreeMap](https://openfreemap.org/) © OpenMapTiles、Data from OpenStreetMap / [地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)
