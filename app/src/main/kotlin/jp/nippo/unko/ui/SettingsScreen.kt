@@ -1,24 +1,30 @@
 package jp.nippo.unko.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -48,17 +55,22 @@ fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit, onLog: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar("設定", onBack)
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Vehicles(prefs)
-            Choice("停車とみなす時間", listOf(3, 5, 10, 15), prefs.stopMinutes, { "${it}分" }) { prefs.stopMinutes = it }
-            Choice("走行を再開したとみなす距離", listOf(30, 50, 100), prefs.restartMeters, { "${it}m" }) { prefs.restartMeters = it }
-            Caption("時間と距離の変更は、次の運行から使われます。")
-            Choice("地図", MapSource.entries, prefs.mapSource, { it.label }) { prefs.mapSource = it }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onSetup, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp)) { Text("記録の準備を確認する", fontSize = 16.sp) }
-                OutlinedButton(onLog, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp)) { Text("動作記録を見る", fontSize = 16.sp) }
+            Panel { Vehicles(prefs) }
+            Panel {
+                Choice("停車とみなす時間", listOf(3, 5, 10, 15), prefs.stopMinutes, { "${it}分" }) { prefs.stopMinutes = it }
+                Box(Modifier.padding(top = 10.dp)) {
+                    Choice("走行を再開したとみなす距離", listOf(30, 50, 100), prefs.restartMeters, { "${it}m" }) { prefs.restartMeters = it }
+                }
+                Caption("時間と距離の変更は、次の運行から使われます。", Modifier.padding(top = 6.dp))
+            }
+            Panel { Choice("地図", MapSource.entries, prefs.mapSource, { it.label }) { prefs.mapSource = it } }
+            Panel(padding = PaddingValues()) {
+                Link("記録の準備を確認する", onSetup)
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Link("動作記録を見る", onLog)
             }
             Caption(
                 "記録はこの端末の中だけに保存されます。地図と住所の表示には通信が必要です。" +
@@ -66,8 +78,17 @@ fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit, onLog: () -> Unit) {
                     "地図: OpenFreeMap © OpenMapTiles、Data from OpenStreetMap / 国土地理院「地理院タイル」(色を調整して表示)\n" +
                     "SA・PAの名前と位置: © OpenStreetMap contributors(ODbL)\n" +
                     "バージョン ${BuildConfig.VERSION_NAME}",
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun Link(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 16.sp)
+        Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(-90f), MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -107,8 +128,13 @@ private fun Vehicles(prefs: Prefs) {
                 }
             }
         }
-        OutlinedButton({ adding = true }, Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) {
-            Text("車種を追加", fontSize = 16.sp)
+        val scheme = MaterialTheme.colorScheme
+        Button(
+            { adding = true }, Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp), shape = ButtonShape,
+            colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
+        ) {
+            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
+            Text("車種を追加", Modifier.padding(start = 8.dp), fontSize = 16.sp)
         }
     }
     if (adding) {

@@ -230,6 +230,15 @@ class ScreenTest {
     @Test @Config(qualifiers = "+night") fun `暗い画面の履歴`() = history("history-dark")
     @Test @Config(qualifiers = "+night") fun `暗い画面の時系列`() = timeline("timeline-dark")
 
+    @Test @Config(qualifiers = "+night") fun `暗い画面のトップ`() {
+        context.prefs.vehicles = listOf("2tトラック", "ハイエース")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { HomeScreen({}, {}, {}) } } }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("運行開始").assertIsEnabled()
+        shot("home-dark")
+    }
+
     @Test fun `月の集計`() {
         seedTrips()
         rule.setContent { AppTheme { androidx.compose.material3.Surface { MonthScreen(java.time.YearMonth.of(2026, 12)) {} } } }

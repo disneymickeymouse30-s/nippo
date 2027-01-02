@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jp.nippo.unko.R
 import jp.nippo.unko.Reports
 import jp.nippo.unko.Totals
 import jp.nippo.unko.Trip
@@ -61,48 +60,57 @@ fun MonthScreen(month: YearMonth, onBack: () -> Unit) {
         }
         val total = Totals(trips)
         val days = trips.groupBy { dateOf(it.startedAt) }.toList().sortedByDescending { it.first }
-        LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 28.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)) {
             item {
-                Caption("走行距離")
-                Text(km(total.distanceM), style = figures(40.sp, FontWeight.Light))
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    listOf("運行日数" to "${total.days}日", "走行" to duration(total.driveMs), "停車" to duration(total.stopMs)).forEach { (label, value) ->
-                        Column(Modifier.weight(1f)) {
-                            Caption(label)
-                            Text(value, style = figures(18.sp, FontWeight.Medium))
+                HeroPanel(Modifier.fillMaxWidth(), routeFrom = 0.46f) {
+                    Text("走行距離", color = HeroMuted, fontSize = 14.sp)
+                    Text(km(total.distanceM), style = figures(46.sp, FontWeight.ExtraLight))
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        listOf("運行日数" to "${total.days}日", "走行" to duration(total.driveMs), "停車" to duration(total.stopMs)).forEach { (label, value) ->
+                            Column(Modifier.weight(1f)) {
+                                Text(label, color = HeroMuted, fontSize = 13.sp)
+                                Text(value, style = figures(18.sp, FontWeight.Medium))
+                            }
                         }
                     }
                 }
-                Button(
-                    { monthly = true }, Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 56.dp), shape = RoundedCornerShape(14.dp),
-                ) { Text("月報をPDFにする", fontSize = 17.sp) }
+                Button({ monthly = true }, Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 56.dp), shape = ButtonShape) {
+                    Text("月報をPDFにする", fontSize = 17.sp)
+                }
             }
             val vehicles = byVehicle(trips)
             if (vehicles.isNotEmpty()) {
-                item { Section("車種別") }
-                items(vehicles) { (name, t) ->
-                    Line {
-                        Column(Modifier.weight(1f)) {
-                            Text(name, fontSize = 17.sp)
-                            Caption("${t.days}日  走行 ${duration(t.driveMs)}  停車 ${duration(t.stopMs)}")
+                item {
+                    Section("車種別")
+                    Panel(padding = PaddingValues(horizontal = 18.dp, vertical = 2.dp)) {
+                        vehicles.forEachIndexed { i, (name, sum) ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Line {
+                                Column(Modifier.weight(1f)) {
+                                    Text(name, fontSize = 17.sp)
+                                    Caption("${sum.days}日  走行 ${duration(sum.driveMs)}  停車 ${duration(sum.stopMs)}")
+                                }
+                                Text(km(sum.distanceM), style = figures(18.sp, FontWeight.Medium))
+                            }
                         }
-                        Text(km(t.distanceM), style = figures(17.sp, FontWeight.Medium))
                     }
                 }
             }
             item { Section("日別") }
             items(days) { (date, t) ->
                 val sum = Totals(t)
-                Line {
-                    Column(Modifier.width(52.dp)) {
-                        Text("${date.dayOfMonth}", style = figures(24.sp, FontWeight.Light))
-                        Caption(weekday(t.first().startedAt))
+                Panel(Modifier.padding(bottom = 10.dp), PaddingValues(horizontal = 18.dp)) {
+                    Line {
+                        Column(Modifier.width(52.dp)) {
+                            Text("${date.dayOfMonth}", style = figures(24.sp, FontWeight.Light))
+                            Caption(weekday(t.first().startedAt))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(km(sum.distanceM), style = figures(18.sp, FontWeight.Medium))
+                            Caption("走行 ${duration(sum.driveMs)}\n停車 ${duration(sum.stopMs)}")
+                        }
+                        PillButton("日報PDF", R.drawable.ic_doc) { daily = date }
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(km(sum.distanceM), style = figures(17.sp, FontWeight.Medium))
-                        Caption("走行 ${duration(sum.driveMs)}\n停車 ${duration(sum.stopMs)}")
-                    }
-                    OutlinedButton({ daily = date }, shape = RoundedCornerShape(10.dp)) { Text("日報PDF", fontSize = 14.sp) }
                 }
             }
         }
@@ -121,7 +129,7 @@ fun DailyPdf(date: LocalDate, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Section(title: String) = Text(title, Modifier.padding(top = 28.dp, bottom = 4.dp), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+private fun Section(title: String) = Text(title, Modifier.padding(start = 8.dp, top = 24.dp, bottom = 8.dp), fontSize = 17.sp, fontWeight = FontWeight.Medium)
 
 @Composable
 private fun Line(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
@@ -129,5 +137,4 @@ private fun Line(content: @Composable androidx.compose.foundation.layout.RowScop
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, content = content,
     )
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

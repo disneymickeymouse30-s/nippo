@@ -23,10 +23,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,10 +55,13 @@ fun SetupScreen(onDone: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("記録の準備", Modifier.padding(top = 20.dp).semantics { heading() }, fontSize = 28.sp, fontWeight = FontWeight.Light)
-        Caption("画面を消しても記録を続けるための設定です。上から順に進めてください。", Modifier.padding(top = 6.dp, bottom = 12.dp))
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 20.dp)) {
+            Text("記録の準備", Modifier.semantics { heading() }, fontSize = 28.sp, fontWeight = FontWeight.Light)
+            Caption("画面を消しても記録を続けるための設定です。上から順に進めてください。", Modifier.padding(top = 6.dp))
+        }
 
         Step(
             1, "位置情報", ready.location, "必須",
@@ -87,19 +88,21 @@ fun SetupScreen(onDone: () -> Unit) {
         ) {
             request.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
         }
-        Column(Modifier.padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("メーカー独自の省電力機能", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Caption(
-                "上の設定が済んでいても、機種によっては画面を消したあとにアプリを強制停止することがあります。" +
-                    "止められると、アプリを開くまで記録できません。次の設定も確かめてください(名前は機種で異なります)。",
-            )
-            Caption(makerSteps(Build.MANUFACTURER))
-            OutlinedButton({ openAppSettings(context) }, shape = RoundedCornerShape(10.dp)) { Text("このアプリの設定を開く") }
+        Panel {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("メーカー独自の省電力機能", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Caption(
+                    "上の設定が済んでいても、機種によっては画面を消したあとにアプリを強制停止することがあります。" +
+                        "止められると、アプリを開くまで記録できません。次の設定も確かめてください(名前は機種で異なります)。",
+                )
+                Caption(makerSteps(Build.MANUFACTURER))
+                OutlinedButton({ openAppSettings(context) }) { Text("このアプリの設定を開く") }
+            }
         }
         if (ready.complete) {
-            Button(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = RoundedCornerShape(14.dp)) { Text("準備完了", fontSize = 18.sp) }
+            Button(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = ButtonShape) { Text("準備完了", fontSize = 18.sp) }
         } else {
-            OutlinedButton(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = RoundedCornerShape(14.dp)) { Text("あとで設定する", fontSize = 18.sp) }
+            OutlinedButton(onDone, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = ButtonShape) { Text("あとで設定する", fontSize = 18.sp) }
         }
     }
 }
@@ -119,29 +122,30 @@ private fun Step(
     enabled: Boolean = true, onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
-        Box(
-            Modifier.size(32.dp).background(if (done) scheme.primary else Color.Transparent, CircleShape)
-                .border(1.dp, if (done) scheme.primary else scheme.outline, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) Icon(painterResource(R.drawable.ic_check), null, tint = scheme.onPrimary) else Text("$number")
-        }
-        Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (done) "設定済み" else level, fontSize = 14.sp,
-                    color = if (done) scheme.primary else if (level == "必須") scheme.error else scheme.onSurfaceVariant,
-                )
+    Panel {
+        Row(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.size(32.dp).background(if (done) scheme.primary else Color.Transparent, CircleShape)
+                    .border(1.dp, if (done) scheme.primary else scheme.outline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (done) Icon(painterResource(R.drawable.ic_check), null, tint = scheme.onPrimary) else Text("$number")
             }
-            if (!done) {
-                Caption(text)
-                Button(onClick, enabled = enabled, shape = RoundedCornerShape(10.dp)) { Text(action) }
+            Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (done) "設定済み" else level, fontSize = 14.sp,
+                        color = if (done) scheme.primary else if (level == "必須") scheme.error else scheme.onSurfaceVariant,
+                    )
+                }
+                if (!done) {
+                    Caption(text)
+                    Button(onClick, enabled = enabled) { Text(action) }
+                }
             }
         }
     }
-    HorizontalDivider(color = scheme.outlineVariant)
 }
 
 private fun openAppSettings(context: Context) =

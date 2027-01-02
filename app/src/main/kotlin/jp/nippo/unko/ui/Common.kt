@@ -1,17 +1,29 @@
 package jp.nippo.unko.ui
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,7 +32,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -46,29 +67,46 @@ val StartColor = Color(0xFF17605D)
 val StopColor = Color(0xFFB0762A)
 val EndColor = Color(0xFF93423A)
 
-// 墨色を基調に、primary=走行、tertiary=停車、error=終了と注意 の3色だけを使う。
+// 墨色を基調に、primary=走行、tertiary=停車、error=終了と注意 の3色だけを使う。情報は白い角丸のカードにまとめる。
 private val Light = lightColorScheme(
-    primary = Color(0xFF1D5F5C), onPrimary = Color.White,
-    tertiary = Color(0xFF86591A), onTertiary = Color.White,
-    error = Color(0xFF93423A), onError = Color.White,
-    errorContainer = Color(0xFFF1E3E0), onErrorContainer = Color(0xFF5C241E),
-    background = Color(0xFFF5F6F6), onBackground = Color(0xFF1C2B33),
-    surface = Color(0xFFF5F6F6), onSurface = Color(0xFF1C2B33), onSurfaceVariant = Color(0xFF5B6870),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE9ECED),
-    secondaryContainer = Color(0xFF1C2B33), onSecondaryContainer = Color.White,
-    outline = Color(0xFFB4BDC1), outlineVariant = Color(0xFFDCE1E3),
+    primary = Color(0xFF1B625E), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE1EFED), onPrimaryContainer = Color(0xFF0F4744),
+    tertiary = Color(0xFF8C5D17), onTertiary = Color.White,
+    error = Color(0xFF9C4439), onError = Color.White,
+    errorContainer = Color(0xFFF6E5E2), onErrorContainer = Color(0xFF5C241E),
+    background = Color(0xFFF0F2F4), onBackground = Color(0xFF16232B),
+    surface = Color(0xFFF0F2F4), onSurface = Color(0xFF16232B), onSurfaceVariant = Color(0xFF5A676F),
+    surfaceContainerLow = Color.White, surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE8EBED),
+    secondaryContainer = Color(0xFF16232B), onSecondaryContainer = Color.White,
+    outline = Color(0xFFB2BCC1), outlineVariant = Color(0xFFE3E7E9),
 )
 private val Dark = darkColorScheme(
-    primary = Color(0xFF86BFB8), onPrimary = Color(0xFF0B2B29),
-    tertiary = Color(0xFFDDB273), onTertiary = Color(0xFF33210A),
-    error = Color(0xFFD9958B), onError = Color(0xFF3A120D),
-    errorContainer = Color(0xFF402520), onErrorContainer = Color(0xFFF2D5D0),
-    background = Color(0xFF12191D), onBackground = Color(0xFFE3E8EA),
-    surface = Color(0xFF12191D), onSurface = Color(0xFFE3E8EA), onSurfaceVariant = Color(0xFF9BA8AF),
-    surfaceContainer = Color(0xFF1B2429), surfaceContainerHigh = Color(0xFF1F292F), surfaceContainerHighest = Color(0xFF263138),
-    secondaryContainer = Color(0xFFE3E8EA), onSecondaryContainer = Color(0xFF12191D),
-    outline = Color(0xFF4A5860), outlineVariant = Color(0xFF2A353B),
+    primary = Color(0xFF8ACBC2), onPrimary = Color(0xFF062B28),
+    primaryContainer = Color(0xFF173B39), onPrimaryContainer = Color(0xFFBFE9E3),
+    tertiary = Color(0xFFE2B677), onTertiary = Color(0xFF33210A),
+    error = Color(0xFFE39C91), onError = Color(0xFF3A120D),
+    errorContainer = Color(0xFF43251F), onErrorContainer = Color(0xFFF4D6D1),
+    background = Color(0xFF0D1417), onBackground = Color(0xFFE5EAEC),
+    surface = Color(0xFF0D1417), onSurface = Color(0xFFE5EAEC), onSurfaceVariant = Color(0xFF9EABB2),
+    surfaceContainerLow = Color(0xFF172025), surfaceContainer = Color(0xFF172025),
+    surfaceContainerHigh = Color(0xFF1C262C), surfaceContainerHighest = Color(0xFF243036),
+    secondaryContainer = Color(0xFFE5EAEC), onSecondaryContainer = Color(0xFF0D1417),
+    outline = Color(0xFF47555D), outlineVariant = Color(0xFF263238),
 )
+
+/** 状態を大きく出すパネルの色。濃紺から青緑。 */
+private val HeroLight = listOf(Color(0xFF131F28), Color(0xFF1E4E50))
+private val HeroDark = listOf(Color(0xFF18272F), Color(0xFF1D4A4B))
+
+/** パネルの上で使う色。 */
+val HeroTeal = Color(0xFF7CD6C8)
+val HeroAmber = Color(0xFFF2C27D)
+val HeroRed = Color(0xFFFF9E90)
+val HeroMuted = Color(0xFFB4C4CA)
+
+val CardShape = RoundedCornerShape(18.dp)
+val ButtonShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) =
@@ -91,6 +129,71 @@ fun TopBar(title: String, onBack: () -> Unit, action: @Composable () -> Unit = {
             fontSize = 20.sp, fontWeight = FontWeight.Medium,
         )
         action()
+    }
+}
+
+/** 白い角丸のカード。 */
+@Composable
+fun Panel(
+    modifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(modifier.fillMaxWidth(), CardShape, MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 1.dp) {
+        Column(Modifier.padding(padding), content = content)
+    }
+}
+
+/** 濃紺から青緑のパネル。アプリのアイコンと同じ「道と2つの地点」を薄く描く。中の文字は白。 */
+@Composable
+fun HeroPanel(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement.Vertical = Arrangement.Top,
+    routeFrom: Float = 0.93f, // 飾りの道の下端。下に数字があるパネルでは上に寄せる
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = if (isSystemInDarkTheme()) HeroDark else HeroLight
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Column(
+            modifier.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(colors)).drawBehind { drawRoute(routeFrom) }.padding(24.dp),
+            verticalArrangement = arrangement, content = content,
+        )
+    }
+}
+
+private fun DrawScope.drawRoute(bottom: Float) {
+    val top = 0.1f
+    fun at(x: Float, up: Float) = Offset(size.width * x, size.height * (bottom - (bottom - top) * up))
+    val from = at(0.66f, 0f)
+    val to = at(0.9f, 1f)
+    val c1 = at(0.62f, 0.4f)
+    val c2 = at(0.99f, 0.55f)
+    val path = Path().apply {
+        moveTo(from.x, from.y)
+        cubicTo(c1.x, c1.y, c2.x, c2.y, to.x, to.y)
+    }
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 8.dp.toPx()))
+    drawPath(path, Color.White.copy(alpha = 0.22f), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, pathEffect = dashes))
+    drawCircle(HeroTeal.copy(alpha = 0.6f), 5.dp.toPx(), from)
+    drawCircle(HeroAmber.copy(alpha = 0.7f), 5.dp.toPx(), to)
+    drawCircle(Color.White.copy(alpha = 0.14f), 10.dp.toPx(), to, style = Stroke(1.5.dp.toPx()))
+}
+
+/** アイコンの付いた、小さな丸いボタン。 */
+@Composable
+fun PillButton(
+    label: String,
+    @DrawableRes icon: Int,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primaryContainer,
+    content: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    onClick: () -> Unit,
+) {
+    Surface(onClick, modifier, shape = CircleShape, color = color, contentColor = content) {
+        Row(Modifier.heightIn(min = 38.dp).padding(start = 11.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp))
+            Text(label, Modifier.padding(start = 5.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 

@@ -3,11 +3,13 @@ package jp.nippo.unko.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,19 +17,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,10 +103,13 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
     var naming by remember { mutableStateOf<LatLng?>(null) }
     var vehicle by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) } // 地図を全画面で表示している
+    val timeline = rememberLazyListState() // 全画面から戻っても、一覧の位置を保つ
+    BackHandler(expanded) { expanded = false }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().then(if (expanded) Modifier else Modifier.safeDrawingPadding())) {
         val data = loaded
-        TopBar(data?.let { date(it.trip.startedAt) } ?: "", onBack) {
+        if (!expanded) TopBar(data?.let { date(it.trip.startedAt) } ?: "", onBack) {
             if (data != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "メニュー") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -128,8 +135,11 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
             }
         }
         if (data == null) return@Column
-        RouteMap(data.result, focus, context.app.prefs.mapSource, Modifier.fillMaxWidth().weight(0.45f))
-        Timeline(data, Modifier.weight(0.55f), onName = { naming = it }) { focus = it }
+        MapPanel(
+            data.result, focus, context.app.prefs.mapSource, expanded, { expanded = it },
+            "${date(data.trip.startedAt)}  ${km(data.result.distanceM)}", Modifier.fillMaxWidth().weight(if (expanded) 1f else 0.45f),
+        )
+        if (!expanded) Timeline(data, Modifier.weight(0.55f), timeline, onName = { naming = it }) { focus = it }
     }
 
     val data = loaded
@@ -168,10 +178,13 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
 
 /** 集計と、走行・停車を1本の線でつないだ時系列。 */
 @Composable
-internal fun Timeline(data: Loaded, modifier: Modifier = Modifier, onName: (LatLng) -> Unit, onFocus: (Segment) -> Unit) {
+internal fun Timeline(
+    data: Loaded, modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(),
+    onName: (LatLng) -> Unit, onFocus: (Segment) -> Unit,
+) {
     val result = data.result
     val rows = Export.labeled(result)
-    LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 28.dp)) {
+    LazyColumn(modifier, state, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 28.dp)) {
         item {
             val scheme = MaterialTheme.colorScheme
             val stats = listOf(
@@ -179,14 +192,21 @@ internal fun Timeline(data: Loaded, modifier: Modifier = Modifier, onName: (LatL
                 Triple("走行", duration(result.totalMs(SegmentType.DRIVE, data.now)), scheme.primary),
                 Triple("停車", duration(result.totalMs(SegmentType.STOP, data.now)), scheme.tertiary),
             )
-            Row(Modifier.fillMaxWidth()) { stats.forEach { Caption(it.first, Modifier.weight(1f)) } }
-            // 数字だけの欄と漢字を含む欄で高さがずれないよう、基準線でそろえる。
-            Row(Modifier.fillMaxWidth()) {
-                stats.forEach { (_, value, color) ->
-                    Text(value, Modifier.weight(1f).alignByBaseline(), color = color, style = figures(20.sp, FontWeight.Medium), maxLines = 1)
+            Panel(Modifier.padding(bottom = 14.dp)) {
+                Row(Modifier.fillMaxWidth()) { stats.forEach { Caption(it.first, Modifier.weight(1f)) } }
+                // 数字だけの欄と漢字を含む欄で高さがずれないよう、基準線でそろえる。
+                Row(Modifier.fillMaxWidth()) {
+                    stats.forEach { (_, value, color) ->
+                        Text(value, Modifier.weight(1f).alignByBaseline(), color = color, style = figures(22.sp, FontWeight.Medium), maxLines = 1)
+                    }
+                }
+                data.trip.vehicle?.let {
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_truck), null, Modifier.padding(end = 8.dp).size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                        Caption("車種  $it")
+                    }
                 }
             }
-            Caption(data.trip.vehicle?.let { "車種  $it" } ?: "", Modifier.padding(top = 4.dp, bottom = 14.dp))
         }
         itemsIndexed(rows) { i, (label, s) ->
             SegmentRow(label, s, data, first = i == 0, last = i == rows.lastIndex, onName) { onFocus(s) }
@@ -201,72 +221,76 @@ private fun SegmentRow(label: String, s: Segment, data: Loaded, first: Boolean, 
     val scheme = MaterialTheme.colorScheme
     val color = if (stop) scheme.tertiary else scheme.primary
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "地図で表示", onClick = onFocus)
+        Modifier.fillMaxWidth()
             .drawBehind {
                 // 走行は実線、停車は細い線。上端の丸が区間の始まり。
                 val x = 7.dp.toPx()
-                val top = 13.dp.toPx()
-                val bottom = if (last) size.height - 12.dp.toPx() else size.height + top
+                val top = 24.dp.toPx()
+                val bottom = if (last) size.height - 24.dp.toPx() else size.height + top
                 drawLine(color, Offset(x, top), Offset(x, bottom), if (stop) 1.5.dp.toPx() else 4.dp.toPx())
-                drawCircle(scheme.surface, 7.dp.toPx(), Offset(x, top))
+                drawCircle(scheme.surface, 8.dp.toPx(), Offset(x, top))
                 drawCircle(color, 5.5.dp.toPx(), Offset(x, top), style = if (stop) Stroke(3.dp.toPx()) else Fill)
             }
-            .padding(start = 30.dp, bottom = 18.dp),
+            .padding(start = 22.dp, bottom = 10.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
-                Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    duration(clockMs(s.startMs, end)) + if (stop) "" else "  ${km(s.shownM)}",
-                    style = figures(17.sp, FontWeight.Medium),
-                )
-            }
-            // 名前の登録は停車と、運行の最初と最後に出す。走行の両端は隣の停車と同じ地点なので省く。
-            if (stop) {
-                Spot("${clock(s.startMs)}〜${s.endMs?.let(::clock) ?: ""}", s.startPos, data, onName)
-            } else {
-                Spot("${clock(s.startMs)} 開始", s.startPos, data, onName.takeIf { first })
-                if (s.endMs != null) Spot("${clock(end)} 終了", s.endPos, data, onName.takeIf { last })
-            }
-            data.result.gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
-                val from = maxOf(it.fromMs, s.startMs)
-                val to = minOf(it.toMs, end)
-                Text("記録なし ${clock(from)}〜${clock(to)}(${duration(clockMs(from, to))})", color = scheme.error, fontSize = 14.sp)
+        Panel(padding = PaddingValues()) {
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "地図で表示", onClick = onFocus).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        duration(clockMs(s.startMs, end)) + if (stop) "" else "  ${km(s.shownM)}",
+                        style = figures(17.sp, FontWeight.Medium),
+                    )
+                }
+                // 名前の登録は停車と、運行の最初と最後に出す。走行の両端は隣の停車と同じ地点なので省く。
+                if (stop) {
+                    Spot("${clock(s.startMs)}〜${s.endMs?.let(::clock) ?: ""}", s.startPos, data, onName)
+                } else {
+                    Spot("${clock(s.startMs)} 開始", s.startPos, data, onName.takeIf { first })
+                    if (s.endMs != null) Spot("${clock(end)} 終了", s.endPos, data, onName.takeIf { last })
+                }
+                data.result.gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
+                    val from = maxOf(it.fromMs, s.startMs)
+                    val to = minOf(it.toMs, end)
+                    Text(
+                        "記録なし ${clock(from)}〜${clock(to)}(${duration(clockMs(from, to))})",
+                        Modifier.padding(top = 8.dp), color = scheme.error, fontSize = 14.sp,
+                    )
+                }
             }
         }
     }
 }
 
-/** 時刻、Googleマップへのリンク、地点の名前(なければ住所)。[onName] があれば名前を登録できる。 */
+/** 時刻、地点の名前(なければ住所)、Googleマップへのリンク。[onName] があれば名前を登録できる。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Spot(label: String, pos: LatLng?, data: Loaded, onName: ((LatLng) -> Unit)?) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = figures(16.sp))
-        if (pos != null) {
-            OutlinedButton(
-                onClick = { openMaps(context, pos) },
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-            ) { Text("Googleマップで開く", fontSize = 14.sp) }
-        } else {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text(label, style = figures(15.sp), color = scheme.onSurfaceVariant)
+        if (pos == null) {
             Caption("位置なし")
+            return@Column
         }
-    }
-    if (pos == null) return
-    val name = data.names.name(pos)
-    if (name != null) {
-        Text(name, Modifier.padding(end = 8.dp), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-    } else {
-        Text(
-            data.names.address(pos) ?: if (data.addressing) "住所を調べています" else "住所は、通信できるときに開くと表示されます",
-            Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp,
-        )
-    }
-    if (onName != null) {
-        TextButton({ onName(pos) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Text(if (name == null) "地点名を登録" else "地点名を変更", fontSize = 15.sp)
+        val name = data.names.name(pos)
+        if (name != null) {
+            Text(name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        } else {
+            Text(
+                data.names.address(pos) ?: if (data.addressing) "住所を調べています" else "住所は、通信できるときに開くと表示されます",
+                fontSize = 15.sp,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PillButton("Googleマップで開く", R.drawable.ic_pin) { openMaps(context, pos) }
+            if (onName != null) {
+                PillButton(
+                    if (name == null) "地点名を登録" else "地点名を変更", R.drawable.ic_edit,
+                    color = scheme.surfaceContainerHighest, content = scheme.onSurface,
+                ) { onName(pos) }
+            }
         }
     }
 }

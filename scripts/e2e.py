@@ -82,6 +82,19 @@ def enter(text):
     time.sleep(1)
 
 
+def scroll():
+    """画面より下にある部品を出す。全部が収まっているときは何も起きない。"""
+    sh("input swipe 540 1900 540 900 300")
+    time.sleep(2)
+
+
+def ready():
+    """初回の準備画面を閉じる。"""
+    time.sleep(3)
+    scroll()
+    tap("準備完了")
+
+
 def read_all(swipes=3):
     """詳細の一覧を下まで送りながら、表示された文字を集める。"""
     xml = dump()
@@ -109,19 +122,21 @@ def shot(name):
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     try:
         from PIL import Image
-        show(name, Image.open(f"{OUT}/{name}.png").convert("RGB").resize((360, 800)))
+        image = Image.open(f"{OUT}/{name}.png").convert("RGB")
+        image.thumbnail((800, 800))  # 横向きの画面も縦横の比を保つ
+        show(name, image)
     except Exception as e:  # noqa: BLE001  画像はあくまで参考。検証は続ける
         print("画像を出力できない:", e)
 
 
-def route_visible(name):
-    """経路の線の色(濃紺)が、地図の範囲に横長に写っているか。"""
+def route_visible(name, bottom=0.5):
+    """経路の線の色(濃紺)が、地図の範囲(画面の上から[bottom]まで)に横長に写っているか。"""
     from PIL import Image
     im = Image.open(f"{OUT}/{name}.png").convert("RGB")
     w, h = im.size
     px = im.load()
     best = 0
-    for y in range(h // 10, h // 2, 2):
+    for y in range(h // 10, int(h * bottom), 2):
         n = sum(abs(px[x, y][0] - 27) + abs(px[x, y][1] - 46) + abs(px[x, y][2] - 110) < 40 for x in range(0, w, 4))
         best = max(best, n / (w / 4))
     note(best > 0.4, f"経路の線が見える ({name}: 横幅の{best:.0%})")
@@ -247,6 +262,7 @@ def main():
     time.sleep(12)
     shot("6-detail")
     route_visible("6-detail")
+    full_screen_map()
     text = read_all()
     shot("6-detail-list")
     note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
@@ -264,6 +280,34 @@ def main():
     note(any("記録を再開" in t for t in text), "動作記録に再開が残る")
     note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
+
+
+def full_screen_map():
+    """開いている詳細画面の地図を全画面にして、元に戻す。"""
+    tap("地図を全画面にする")
+    time.sleep(3)
+    shot("6-full")
+    xml = dump()
+    note("全画面を閉じる" in xml and "走行1" not in xml, "地図を全画面にできる")
+    route_visible("6-full", 0.75)
+    sh("input swipe 540 1200 540 2100 300")  # 地図を動かしてから、経路全体に戻す
+    time.sleep(1)
+    tap("経路全体を表示")
+    shot("6-full-whole")
+    route_visible("6-full-whole", 0.75)
+    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(8)
+    shot("6-full-landscape")
+    note("全画面を閉じる" in dump(), "横向きにしても全画面のまま")
+    route_visible("6-full-landscape", 0.85)
+    sh("settings put system user_rotation 0")
+    time.sleep(8)
+    sh("input keyevent 4")
+    time.sleep(3)
+    note("走行1" in dump(), "戻る操作で全画面を閉じて、一覧に戻る")
+    tap("地図を全画面にする")
+    tap("全画面を閉じる")
+    note("走行1" in dump(), "閉じるボタンで一覧に戻る")
 
 
 def exported_stop(actual):
@@ -294,7 +338,7 @@ def names(apk):
     sh("cmd location set-location-enabled true")
     threading.Thread(target=feed, daemon=True).start()
     sh(f"am start -W -n {PKG}/.MainActivity")
-    tap("準備完了")
+    ready()
     tap("設定")
     for name in ("2t-Truck", "HiAce"):
         tap("車種を追加")
@@ -331,6 +375,7 @@ def names(apk):
     shot("24-history")
     tap("停車")
     time.sleep(8)
+    scroll()
     tap("地点名を登録", last=True)  # 到着した場所
     enter("Souko-A")
     shot("25-place")
@@ -415,7 +460,7 @@ def gps_backup():
     sh("cmd location set-location-enabled true")
     threading.Thread(target=feed, daemon=True).start()
     sh(f"am start -W -n {PKG}/.MainActivity")
-    tap("準備完了")
+    ready()
     speed[0] = 12
     tap("運行開始")
     time.sleep(20)
@@ -487,7 +532,7 @@ def release_smoke(apk):
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     threading.Thread(target=feed, daemon=True).start()
     sh(f"am start -W -n {PKG}/.MainActivity")
-    tap("準備完了")
+    ready()
     speed[0] = 12
     tap("運行開始")
     time.sleep(30)

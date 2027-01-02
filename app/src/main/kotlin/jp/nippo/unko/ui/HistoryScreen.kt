@@ -1,6 +1,7 @@
 package jp.nippo.unko.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +26,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jp.nippo.unko.R
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
 import jp.nippo.unko.dateOf
@@ -87,11 +89,11 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onMonth: (YearMont
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
             list.groupBy { YearMonth.from(dateOf(it.startedAt)) }.forEach { (month, trips) ->
                 item(key = month.toString()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Caption("${month.year}年${month.monthValue}月")
+                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text("${month.year}年${month.monthValue}月", fontSize = 17.sp, fontWeight = FontWeight.Medium)
                         val ids = trips.deletableIds()
                         if (picked == null) {
-                            TextButton({ onMonth(month) }) { Text("集計とPDF", fontSize = 16.sp) }
+                            PillButton("集計とPDF", R.drawable.ic_chart) { onMonth(month) }
                         } else if (ids.isNotEmpty()) {
                             val all = picked.containsAll(ids)
                             TextButton({ selected = if (all) picked - ids else picked + ids }) { Text(if (all) "この月を解除" else "この月を選択", fontSize = 16.sp) }
@@ -111,7 +113,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onMonth: (YearMont
             Button(
                 { confirm = true },
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).heightIn(min = 56.dp),
-                enabled = picked.isNotEmpty(), shape = RoundedCornerShape(14.dp),
+                enabled = picked.isNotEmpty(), shape = ButtonShape,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
             ) { Text(if (picked.isEmpty()) "削除する運行を選んでください" else "${picked.size}件を削除", fontSize = 17.sp) }
         }
@@ -141,7 +143,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onMonth: (YearMont
 /** 記録中の運行は消せない。 */
 private fun List<Trip>.deletableIds() = filter { it.endedAt != null }.map { it.id }.toSet()
 
-/** [checked] が null でなければ、削除する運行を選んでいる途中。 */
+/** 1回の運行のカード。[checked] が null でなければ、削除する運行を選んでいる途中。 */
 @Composable
 private fun TripRow(t: Trip, checked: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -151,17 +153,23 @@ private fun TripRow(t: Trip, checked: Boolean?, onClick: () -> Unit, onLongClick
         recording -> Modifier
         else -> Modifier.toggleable(checked, role = Role.Checkbox) { onClick() }
     }
-    Column(action.padding(horizontal = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (checked != null) Checkbox(checked, onCheckedChange = null, Modifier.padding(end = 16.dp), enabled = !recording)
-            Column(Modifier.width(52.dp)) {
-                Text(day(t.startedAt), style = figures(28.sp, FontWeight.Light))
-                Caption(weekday(t.startedAt))
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), CardShape, scheme.surfaceContainer, shadowElevation = 1.dp,
+        border = if (checked == true) BorderStroke(1.5.dp, scheme.primary) else null,
+    ) {
+        Row(action.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (checked != null) Checkbox(checked, onCheckedChange = null, Modifier.padding(end = 12.dp), enabled = !recording)
+            Column(
+                Modifier.width(52.dp).background(scheme.primaryContainer, RoundedCornerShape(14.dp)).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(day(t.startedAt), color = scheme.onPrimaryContainer, style = figures(24.sp, FontWeight.Light))
+                Text(weekday(t.startedAt), color = scheme.onPrimaryContainer, fontSize = 13.sp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("${clock(t.startedAt)}〜${t.endedAt?.let(::clock) ?: ""}", style = figures(17.sp))
-                    if (!recording) Text(km(t.distanceM), style = figures(17.sp, FontWeight.Medium))
+                    Text("${clock(t.startedAt)}〜${t.endedAt?.let(::clock) ?: ""}", style = figures(17.sp, FontWeight.Medium))
+                    if (!recording) Text(km(t.distanceM), style = figures(20.sp, FontWeight.Medium))
                 }
                 if (recording) {
                     Text("記録中", color = scheme.primary, fontWeight = FontWeight.Medium)
@@ -173,14 +181,13 @@ private fun TripRow(t: Trip, checked: Boolean?, onClick: () -> Unit, onLongClick
                 }
             }
         }
-        HorizontalDivider(color = scheme.outlineVariant)
     }
 }
 
 /** 運行時間のうち、走行と停車の割合。 */
 @Composable
 private fun Ratio(driveMs: Long, stopMs: Long) {
-    Row(Modifier.fillMaxWidth().height(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth().height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         listOf(driveMs to MaterialTheme.colorScheme.primary, stopMs to MaterialTheme.colorScheme.tertiary).forEach { (ms, color) ->
             if (ms > 0) Box(Modifier.weight(ms.toFloat()).fillMaxHeight().background(color, CircleShape))
         }
