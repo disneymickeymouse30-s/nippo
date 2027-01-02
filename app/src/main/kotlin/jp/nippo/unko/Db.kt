@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import jp.nippo.core.Fix
 import jp.nippo.core.LatLng
+import jp.nippo.core.SegmentType
 import jp.nippo.core.Segmenter
 import jp.nippo.core.TripResult
 
@@ -67,7 +68,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 3) {
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createLog(db)
-        if (oldVersion < 3) addNames(db)
+        if (oldVersion < 3) {
+            addNames(db)
+            // 合計の数え方をこの版で変えたので、これまでの運行も計算し直す。
+            trips("endedAt IS NOT NULL", db = db).forEach { saveTotals(it, compute(it, 0, db), db) }
+        }
     }
 
     fun places(): List<Place> =
@@ -151,19 +156,22 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 3) {
     }
 
     fun finishTrip(trip: Trip, endedAt: Long): TripResult {
-        val end = maxOf(endedAt, trip.startedAt)
-        val r = compute(trip.copy(endedAt = end), end)
-        writableDatabase.update(
+        val ended = trip.copy(endedAt = maxOf(endedAt, trip.startedAt))
+        return compute(ended, 0).also { saveTotals(ended, it, writableDatabase) }
+    }
+
+    /** 終了した運行の終了時刻と合計を保存する。 */
+    private fun saveTotals(ended: Trip, r: TripResult, db: SQLiteDatabase) {
+        db.update(
             "trip",
             ContentValues().apply {
-                put("endedAt", end)
+                put("endedAt", ended.endedAt)
                 put("distanceM", r.distanceM)
-                put("driveMs", r.driveMs)
-                put("stopMs", r.stopMs)
+                put("driveMs", r.totalMs(SegmentType.DRIVE, 0))
+                put("stopMs", r.totalMs(SegmentType.STOP, 0))
             },
-            "id=?", arrayOf(trip.id.toString()),
+            "id=?", arrayOf(ended.id.toString()),
         )
-        return r
     }
 
     fun deleteTrip(id: Long) {
@@ -178,8 +186,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 3) {
     fun finishedTrips(fromMs: Long, toMs: Long) =
         trips("endedAt IS NOT NULL AND startedAt>=? AND startedAt<?", fromMs.toString(), toMs.toString()).asReversed()
 
-    private fun trips(where: String, vararg args: String): List<Trip> =
-        readableDatabase.query("trip", null, where, args, null, null, "startedAt DESC").use { c ->
+    private fun trips(where: String, vararg args: String, db: SQLiteDatabase = readableDatabase): List<Trip> =
+        db.query("trip", null, where, args, null, null, "startedAt DESC").use { c ->
             c.map {
                 Trip(
                     id = getLong(getColumnIndexOrThrow("id")),
@@ -195,13 +203,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 3) {
             }
         }
 
-    fun points(tripId: Long): List<Fix> =
-        readableDatabase.query(
+    fun points(tripId: Long, db: SQLiteDatabase = readableDatabase): List<Fix> =
+        db.query(
             "point", arrayOf("t", "lat", "lng", "acc"), "tripId=?", arrayOf(tripId.toString()), null, null, "t",
         ).use { c -> c.map { Fix(getLong(0), getDouble(1), getDouble(2), getFloat(3)) } }
 
-    fun compute(trip: Trip, nowMs: Long): TripResult =
-        Segmenter.run(trip.startedAt, trip.endedAt, nowMs, points(trip.id), trip.config)
+    fun compute(trip: Trip, nowMs: Long, db: SQLiteDatabase = readableDatabase): TripResult =
+        Segmenter.run(trip.startedAt, trip.endedAt, nowMs, points(trip.id, db), trip.config)
 
     private inline fun <T> Cursor.map(row: Cursor.() -> T): List<T> = buildList { while (moveToNext()) add(row()) }
 }

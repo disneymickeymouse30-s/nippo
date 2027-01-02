@@ -76,15 +76,21 @@ class RecordingTest {
                     "lat REAL NOT NULL, lng REAL NOT NULL, acc REAL NOT NULL, PRIMARY KEY(tripId, t)) WITHOUT ROWID",
             )
             if (version >= 2) it.execSQL("CREATE TABLE log(t INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(t, text)) WITHOUT ROWID")
-            it.execSQL("INSERT INTO trip VALUES(7, 1800000000000, 1800000600000, 5, 30, 1234.5, 400000, 200000)")
-            it.execSQL("INSERT INTO point VALUES(7, 1800000001000, 35.0, 139.0, 8)")
+            // 5分走って3km先で止まった運行、GPSが一度も届かなかった運行、記録中の運行。
+            it.execSQL("INSERT INTO trip VALUES(7, 1800000000000, 1800000790000, 5, 30, 3012.3, 301234, 488766)")
+            for (i in 0..390) it.execSQL("INSERT INTO point VALUES(7, ${1_800_000_000_000 + i * 2000L}, 35.0, ${139.0 + minOf(i, 150) * 20 / 91_085.0}, 8)")
+            it.execSQL("INSERT INTO trip VALUES(8, 1800010000000, 1800010090000, 5, 30, 0, 90000, 0)")
+            it.execSQL("INSERT INTO trip(id, startedAt, stopMinutes, restartMeters) VALUES(9, 1800020000000, 5, 30)")
             it.version = version
         }
         Db(context).use {
             val trip = it.trip(7)!!
-            assertEquals(1234.5, trip.distanceM, 0.01)
+            assertEquals(1_800_000_790_000, trip.endedAt)
+            assertEquals("合計は新しい数え方に直る", listOf(3000.0, 300_000L, 480_000L), listOf(trip.distanceM, trip.driveMs, trip.stopMs))
             assertNull(trip.vehicle)
-            assertEquals(1, it.points(7).size)
+            assertEquals(391, it.points(7).size)
+            assertEquals("時計の表示では2分の差", 120_000, it.trip(8)!!.driveMs)
+            assertEquals(9L, it.activeTrip()!!.id)
             it.log(LogLine(1, "a"))
             it.log(LogLine(1, "a"))
             assertEquals(1, it.logs().size)

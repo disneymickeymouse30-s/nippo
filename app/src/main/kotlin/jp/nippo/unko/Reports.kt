@@ -4,6 +4,7 @@ import jp.nippo.core.Export
 import jp.nippo.core.LatLng
 import jp.nippo.core.SegmentType
 import jp.nippo.core.TripResult
+import jp.nippo.core.clockMs
 import jp.nippo.unko.ui.clock
 import jp.nippo.unko.ui.date
 import jp.nippo.unko.ui.duration
@@ -95,7 +96,7 @@ object Reports {
         val place = if (stop) listOf(t.names.orCoordinates(s.startPos))
         else listOf("発 ${t.names.orCoordinates(s.startPos)}", "着 ${t.names.orCoordinates(s.endPos)}")
         Sheet.Row(
-            listOf(label, "${time(s.startMs, date)}〜${time(end, date)}", duration(end - s.startMs), if (stop) "" else km(s.distanceM), (place + gaps).joinToString("\n")),
+            listOf(label, "${time(s.startMs, date)}〜${time(end, date)}", duration(clockMs(s.startMs, end)), if (stop) "" else km(s.shownM), (place + gaps).joinToString("\n")),
             shaded = stop,
         )
     }

@@ -57,6 +57,7 @@ import jp.nippo.core.LatLng
 import jp.nippo.core.Segment
 import jp.nippo.core.SegmentType
 import jp.nippo.core.TripResult
+import jp.nippo.core.clockMs
 import jp.nippo.core.distanceM
 import jp.nippo.core.googleMapsUrl
 import jp.nippo.unko.PlaceNames
@@ -165,9 +166,6 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
     }
 }
 
-private fun TripResult.total(type: SegmentType, now: Long) =
-    segments.filter { it.type == type }.sumOf { (it.endMs ?: now) - it.startMs }
-
 /** 集計と、走行・停車を1本の線でつないだ時系列。 */
 @Composable
 internal fun Timeline(data: Loaded, modifier: Modifier = Modifier, onName: (LatLng) -> Unit, onFocus: (Segment) -> Unit) {
@@ -178,8 +176,8 @@ internal fun Timeline(data: Loaded, modifier: Modifier = Modifier, onName: (LatL
             val scheme = MaterialTheme.colorScheme
             val stats = listOf(
                 Triple("距離", km(result.distanceM), scheme.onSurface),
-                Triple("走行", duration(result.total(SegmentType.DRIVE, data.now)), scheme.primary),
-                Triple("停車", duration(result.total(SegmentType.STOP, data.now)), scheme.tertiary),
+                Triple("走行", duration(result.totalMs(SegmentType.DRIVE, data.now)), scheme.primary),
+                Triple("停車", duration(result.totalMs(SegmentType.STOP, data.now)), scheme.tertiary),
             )
             Row(Modifier.fillMaxWidth()) { stats.forEach { Caption(it.first, Modifier.weight(1f)) } }
             // 数字だけの欄と漢字を含む欄で高さがずれないよう、基準線でそろえる。
@@ -219,7 +217,7 @@ private fun SegmentRow(label: String, s: Segment, data: Loaded, first: Boolean, 
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
                 Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    duration(end - s.startMs) + if (stop) "" else "  ${km(s.distanceM)}",
+                    duration(clockMs(s.startMs, end)) + if (stop) "" else "  ${km(s.shownM)}",
                     style = figures(17.sp, FontWeight.Medium),
                 )
             }
@@ -233,7 +231,7 @@ private fun SegmentRow(label: String, s: Segment, data: Loaded, first: Boolean, 
             data.result.gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
                 val from = maxOf(it.fromMs, s.startMs)
                 val to = minOf(it.toMs, end)
-                Text("記録なし ${clock(from)}〜${clock(to)}(${duration(to - from)})", color = scheme.error, fontSize = 14.sp)
+                Text("記録なし ${clock(from)}〜${clock(to)}(${duration(clockMs(from, to))})", color = scheme.error, fontSize = 14.sp)
             }
         }
     }

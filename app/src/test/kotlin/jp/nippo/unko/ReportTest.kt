@@ -6,6 +6,7 @@ import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import jp.nippo.core.Fix
 import jp.nippo.core.SegmentType
+import jp.nippo.core.clockMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +66,12 @@ class ReportTest {
             DayTrip(t, r, context.addressBook.names(t.id))
         }
         assertEquals(2, data.size)
+        data.forEach { d ->
+            val rows = d.result.segments
+            fun minutes(type: SegmentType) = rows.filter { it.type == type }.sumOf { clockMs(it.startMs, it.endMs!!) }
+            assertEquals("表の時間と距離を足すと、運行の合計になる", listOf(d.trip.driveMs, d.trip.stopMs), listOf(minutes(SegmentType.DRIVE), minutes(SegmentType.STOP)))
+            assertEquals(d.trip.distanceM, rows.sumOf { it.shownM }, 0.0)
+        }
         val sheet = Reports.daily(day, data)
         render(sheet, "pdf-daily")
         assertEquals(2, sheet.pageCount)
@@ -79,8 +86,8 @@ class ReportTest {
         assertEquals(trips.map { it.id }, context.db.tripsIn(month).map { it.id })
         val total = Totals(trips)
         assertEquals(31, total.days)
-        assertEquals(trips.sumOf { it.endedAt!! - it.startedAt }, total.totalMs)
-        assertEquals(total.distanceM, byVehicle(trips).sumOf { it.second.distanceM }, 0.1)
+        assertEquals(trips.sumOf { clockMs(it.startedAt, it.endedAt!!) }, total.totalMs)
+        assertEquals(total.distanceM, byVehicle(trips).sumOf { it.second.distanceM }, 0.0)
         assertEquals(listOf("2tトラック", "ハイエース", "未設定"), byVehicle(trips).map { it.first })
         val sheet = Reports.monthly(month, trips)
         render(sheet, "pdf-monthly")

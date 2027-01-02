@@ -212,7 +212,25 @@ class SegmenterTest {
         assertEquals(c.start, r.segments.first().startMs)
         assertEquals(c.t, r.segments.last().endMs)
         r.segments.zipWithNext { a, b -> assertEquals(a.endMs, b.startMs) }
-        assertEquals(c.t - c.start, r.driveMs + r.stopMs)
+    }
+
+    @Test fun `表示する時間と距離は、区間を足すと合計に一致する`() {
+        val c = Car(start = 1_000_047_000L, noiseM = 4.0)
+        repeat(8) { c.drive(600 + it * 14).wait(310 + it * 26) }
+        val r = c.run()
+        assertEquals(16, r.segments.size)
+        val drive = r.totalMs(DRIVE, 0)
+        val stop = r.totalMs(STOP, 0)
+        assertEquals(clockMs(c.start, c.t), drive + stop)
+        // 合計がどちらも表示の単位で割り切れるので、日や月で足しても、表示した値の和と一致する。
+        assertEquals(listOf(0L, 0L), listOf(drive % 60_000, stop % 60_000))
+        assertEquals(0.0, r.distanceM % 100)
+        // 単位をそろえても、実際の値からは1区間あたり1分、50mまでしか離れない。
+        val exact = r.segments.filter { it.type == STOP }.sumOf { it.endMs!! - it.startMs }
+        assertTrue(abs(stop - exact) < 8 * 60_000, "停車 $stop 実際 $exact")
+        assertEquals(r.segments.sumOf { it.distanceM }, r.distanceM, 16 * 50.0)
+        assertEquals(120_000, clockMs(59_999, 120_000))
+        assertEquals(0, clockMs(60_000, 119_999))
     }
 
     @Test fun `測位が一度もなくても壊れない`() {

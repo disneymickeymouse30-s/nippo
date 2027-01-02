@@ -5,7 +5,8 @@
 途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
 停車するのは海老名SA(下り)の中で、SAの名前が記録に付くことも確かめる。
 """
-import base64, io, os, re, sqlite3, subprocess, sys, tempfile, threading, time
+import base64, csv, io, os, re, sqlite3, subprocess, sys, tempfile, threading, time, unicodedata
+from datetime import datetime
 
 PKG = "jp.nippo.unko"
 OUT = "e2e-out"
@@ -230,9 +231,9 @@ def main():
     note(not service_running(), "運行終了で記録サービスが止まる")
     c = db()
     start, end, dist, drive, stop = c.execute("select startedAt, endedAt, distanceM, driveMs, stopMs from trip").fetchone()
-    note(end is not None and drive + stop == end - start, f"集計: {dist:.0f}m 走行{drive / 1000:.0f}秒 停車{stop / 1000:.0f}秒")
+    minutes = end // 60000 - start // 60000
+    note((drive + stop) // 60000 == minutes, f"集計: {dist:.0f}m 走行{drive // 60000}分 停車{stop // 60000}分 (時計の表示では{minutes}分間)")
     note(1800 < dist < 3300, f"距離が妥当 ({dist:.0f}m)")
-    note(abs(stop / 1000 - (moved - stopped)) < 25, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
 
     tap("履歴")
     shot("5-history")
@@ -244,6 +245,7 @@ def main():
     shot("6-detail-list")
     note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
     note("海老名SA(下り)" in text, "SAに停車すると、SAの名前が付く")
+    note(exported_stop(moved - stopped)[5] == "海老名SA(下り)", "CSVにもSAの名前が入る")
     print("::notice::住所の表示:", sorted(set(re.findall(r'text="([^"]*(?:[都道府県]|住所)[^"]*)"', text))))
     tap("Googleマップで開く")
     time.sleep(4)
@@ -256,6 +258,21 @@ def main():
     note(any("記録を再開" in t for t in text), "動作記録に再開が残る")
     note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
+
+
+def exported_stop(actual):
+    """開いている詳細画面からCSVを書き出し、停車の長さを秒の単位で確かめる。"""
+    tap("メニュー")
+    tap("CSV(表計算)で書き出す")
+    time.sleep(3)
+    rows = csv.reader(io.StringIO(sh(f"run-as {PKG} sh -c 'cat cache/export/*.csv'")))
+    row = next(r for r in rows if r[0] == "停車1")
+    start, end = (datetime.strptime(v, "%Y/%m/%d %H:%M:%S") for v in row[1:3])
+    error = (end - start).total_seconds() - actual
+    note(abs(error) < 25, f"停車時間の誤差 {error:+.0f}秒 (実際 {actual:.0f}秒)")
+    sh("input keyevent 4")  # 共有先の一覧を閉じる
+    time.sleep(2)
+    return row
 
 
 def finish_trip():
@@ -340,11 +357,15 @@ def pdfs():
         adb("pull", f"/sdcard/Download/{file}", f"{OUT}/{file}", check=True)
         pdf = pypdfium2.PdfDocument(f"{OUT}/{file}")
         kind = "daily" if "日報" in file else "monthly"
-        text[kind] = "".join(page.get_textpage().get_text_range() for page in pdf)
+        # 取り出した文字は見た目が同じ別の文字(部首)になっているので、普通の漢字に直す
+        text[kind] = unicodedata.normalize("NFKC", "".join(page.get_textpage().get_text_range() for page in pdf))
         show(f"29-pdf-{kind}", pdf[0].render(scale=1.5).to_pil(), 70)
         print(f"PDF {file}: {len(pdf)}ページ\n{text[kind]}")
     note("HiAce" in text.get("monthly", "") and "2t-Truck" in text.get("monthly", ""), "月報をPDFで保存できる")
     note("Souko-A" in text.get("daily", ""), "日報をPDFで保存でき、地点名が載る")
+    found = re.findall(r"([\d.]+)km (\d+)分 (\d+)分", text.get("monthly", "").split("運行別")[-1])
+    *rows, total = [[round(float(v) * 10) for v in r] for r in found] or [None]
+    note(len(rows) == 2 and [sum(c) for c in zip(*rows)] == total, f"月報の内訳を足すと合計になる ({found})")
 
 
 def logs():
@@ -384,9 +405,14 @@ def gps_backup():
     time.sleep(3)
     tap("運行終了")
     tap("終了する")
-    dist, stop = db().execute("select distanceM, stopMs from trip").fetchone()
+    dist, = db().execute("select distanceM from trip").fetchone()
     note(1100 < dist < 2600, f"距離が妥当 ({dist:.0f}m)")
-    note(abs(stop / 1000 - (moved - stopped)) < 25, f"停車時間の誤差 {stop / 1000 - (moved - stopped):+.1f}秒 (実際 {moved - stopped:.0f}秒)")
+    tap("履歴")
+    tap("停車")
+    time.sleep(8)
+    exported_stop(moved - stopped)
+    for _ in range(2):
+        tap("戻る")
     text = logs()
     print("動作記録:", *text, sep="\n  ")
     note(any("GPSを直接利用(" in t for t in text), "動作記録に切り替えが残る")

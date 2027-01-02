@@ -1,5 +1,15 @@
 package jp.nippo.core
 
+import kotlin.math.roundToLong
+
+private const val MINUTE_MS = 60_000L
+
+/**
+ * 「9:00〜9:42」のように、分まで表示した時刻どうしの差。
+ * 区間の時間をこれで数えると、足した値が運行全体の時間と必ず一致する。
+ */
+fun clockMs(fromMs: Long, toMs: Long) = (toMs / MINUTE_MS - fromMs / MINUTE_MS) * MINUTE_MS
+
 data class SegmentConfig(
     /** この時間とどまったら停車とみなす。 */
     val stopMs: Long = 5 * 60_000L,
@@ -22,18 +32,20 @@ data class Segment(
 ) {
     val startPos: LatLng? get() = path.firstOrNull()
     val endPos: LatLng? get() = path.lastOrNull()
+
+    /** 表示する距離。0.1km単位。 */
+    val shownM get() = (distanceM / 100).roundToLong() * 100.0
 }
 
 /** 位置を記録できなかった時間帯。 */
 data class Gap(val fromMs: Long, val toMs: Long, val from: LatLng?, val to: LatLng?)
 
+/** 合計は、区間ごとに表示する単位(分、0.1km)にそろえてから足す。画面や帳票の内訳と必ず一致する。 */
 data class TripResult(val segments: List<Segment>, val gaps: List<Gap>) {
-    private fun total(type: SegmentType) =
-        segments.filter { it.type == type }.sumOf { (it.endMs ?: it.startMs) - it.startMs }
+    fun totalMs(type: SegmentType, nowMs: Long) =
+        segments.filter { it.type == type }.sumOf { clockMs(it.startMs, it.endMs ?: nowMs) }
 
-    val driveMs get() = total(SegmentType.DRIVE)
-    val stopMs get() = total(SegmentType.STOP)
-    val distanceM get() = segments.sumOf { it.distanceM }
+    val distanceM get() = segments.sumOf { it.shownM }
 }
 
 /**
