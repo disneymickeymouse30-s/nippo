@@ -92,6 +92,12 @@ def read_all(swipes=3):
     return xml
 
 
+def top(text):
+    """その文字の部品のうち、いちばん上にあるものの高さ。"""
+    found = re.findall(r'text="%s"[^>]*bounds="\[\d+,(\d+)\]' % re.escape(text), dump())
+    return min(map(int, found), default=10**6)
+
+
 def show(name, image, quality=55):
     buf = io.BytesIO()
     image.convert("RGB").save(buf, "JPEG", quality=quality)
@@ -282,7 +288,7 @@ def finish_trip():
 
 
 def names(apk):
-    """車種、地点名、月の集計、PDF。配布用ビルドで通しで使う。"""
+    """車種、地点名、月の集計、PDF、履歴の削除。配布用ビルドで通しで使う。"""
     adb("install", "-g", apk, check=True, timeout=180)
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     sh("cmd location set-location-enabled true")
@@ -299,8 +305,15 @@ def names(apk):
     tap("戻る")
     xml = dump()
     note("2t-Truck" in xml and "HiAce" not in xml, "最初に登録した車種が、スタート画面の初期値になる")
+    tap("設定")
+    tap("HiAceを上へ")
+    shot("21-vehicles-reordered")
+    tap("戻る")
+    xml = dump()
+    note("2t-Truck" in xml and "HiAce" not in xml, "車種を並べ替えても、初期値は変わらない")
     tap("2t-Truck")
     shot("22-vehicle-menu")
+    note(top("HiAce") < top("2t-Truck"), "プルダウンが並べ替えた順になる")
     tap("HiAce")
     speed[0] = 12
     tap("運行開始")
@@ -345,6 +358,29 @@ def names(apk):
         shot("28-saved" if button == "日報PDF" else "28-saved-month")
         tap("閉じる")
     pdfs()
+    delete_history()
+
+
+def delete_history():
+    """履歴を選んで削除できる。月の集計画面から始める。"""
+    def rows():
+        return len(re.findall(r'text="走行 [^"]*停車 [^"]*"', dump()))
+
+    tap("戻る")
+    note(rows() == 2, "削除する前は、運行が2件ある")
+    tap("選んで削除")
+    tap("停車")
+    shot("30-history-select")
+    tap("1件を削除")
+    shot("31-history-confirm")
+    tap("削除する")
+    note(rows() == 1, "選んだ運行だけを削除できる")
+    tap("選んで削除")
+    tap("すべて選択")
+    tap("1件を削除")
+    tap("削除する")
+    note("まだ記録がありません" in dump(), "すべて選んで削除できる")
+    shot("32-history-empty")
 
 
 def pdfs():

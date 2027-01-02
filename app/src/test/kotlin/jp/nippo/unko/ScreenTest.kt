@@ -6,8 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.test.core.app.ApplicationProvider
 import jp.nippo.unko.ui.AppTheme
 import jp.nippo.unko.ui.HistoryScreen
@@ -112,6 +117,92 @@ class ScreenTest {
         rule.setContent { AppTheme { androidx.compose.material3.Surface { HistoryScreen({}, {}, {}) } } }
         rule.waitUntil(5000) { rule.onAllNodes(androidx.compose.ui.test.hasText("停車 ", substring = true)).fetchSemanticsNodes().size == 2 }
         shot(name)
+    }
+
+    private fun waitForRows(count: Int) = rule.waitUntil(5000) {
+        rule.onAllNodes(androidx.compose.ui.test.hasText("停車 ", substring = true)).fetchSemanticsNodes().size == count
+    }
+
+    @Test fun `履歴を選んで削除できる`() {
+        val newest = seedTrips()
+        val oldest = context.db.allTrips().last()
+        context.db.addPlace("本社倉庫", jp.nippo.core.LatLng(35.0, 139.0))
+        context.db.saveAddress(newest.id, 1, "神奈川県海老名市")
+        val active = context.db.startTrip(newest.startedAt + 86_400_000, 5, 30)
+        var back = 0
+        rule.setContent { AppTheme { androidx.compose.material3.Surface { HistoryScreen({ back++ }, {}, {}) } } }
+        waitForRows(2)
+
+        // 選ぶまでは削除できない。記録中の運行は選べない。
+        rule.onNodeWithText("選んで削除").performClick()
+        rule.onNodeWithText("削除する運行を選んでください").assertIsNotEnabled()
+        rule.onNodeWithText("運行終了すると削除できます").assertExists()
+        shot("history-select-none")
+        rule.onNodeWithText("この月を選択").performClick()
+        rule.onNodeWithText("2件を選択").assertExists()
+        rule.onNodeWithText("この月を解除").performClick()
+        rule.onNodeWithText("0件を選択").assertExists()
+
+        // 1件だけ選んで消す。測位と住所も消え、もう1件は残る。
+        rule.onAllNodes(androidx.compose.ui.test.hasText("停車 ", substring = true))[0].performClick()
+        rule.onNodeWithText("1件を選択").assertExists()
+        shot("history-select-one")
+        rule.onNodeWithText("1件を削除").performClick()
+        rule.onNodeWithText("1件の運行を削除しますか?").assertExists()
+        shot("history-delete-confirm")
+        rule.onNodeWithText("やめる").performClick()
+        assert(context.db.allTrips().size == 3)
+        rule.onNodeWithText("1件を削除").performClick()
+        rule.onNodeWithText("削除する").performClick()
+        rule.waitUntil(5000) { context.db.allTrips().size == 2 }
+        waitForRows(1)
+        assert(context.db.trip(newest.id) == null && context.db.trip(oldest.id) != null)
+        assert(context.db.points(newest.id).isEmpty() && context.db.addresses(newest.id).isEmpty())
+        assert(context.db.points(oldest.id).isNotEmpty())
+
+        // 長押しでも選べる。戻る操作は、画面を閉じずに選ぶのをやめる。
+        rule.onAllNodes(androidx.compose.ui.test.hasText("停車 ", substring = true))[0].performTouchInput { longClick() }
+        rule.onNodeWithText("1件を選択").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText("履歴").assertExists()
+        assert(back == 0)
+
+        // すべて選んで消しても、記録中の運行と登録した地点は残る。
+        rule.onNodeWithText("選んで削除").performClick()
+        rule.onNodeWithText("すべて選択").performClick()
+        rule.onNodeWithText("1件を削除").performClick()
+        rule.onNodeWithText("削除する").performClick()
+        rule.waitUntil(5000) { context.db.allTrips().map { it.id } == listOf(active.id) }
+        rule.waitUntil(5000) { rule.onAllNodes(androidx.compose.ui.test.hasText("選んで削除")).fetchSemanticsNodes().isEmpty() }
+        assert(context.db.places().map { it.name } == listOf("本社倉庫"))
+    }
+
+    @Test fun `車種を並べ替えると、初期値は変えずに、プルダウンの順が変わる`() {
+        context.prefs.vehicles = listOf("2tトラック", "ハイエース", "軽バン")
+        var home by androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            AppTheme { androidx.compose.material3.Surface { if (home) HomeScreen({}, {}, {}) else SettingsScreen({}, {}, {}) } }
+        }
+        rule.onNodeWithContentDescription("2tトラックを上へ").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("軽バンを下へ").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("軽バンを上へ").performClick()
+        rule.onNodeWithContentDescription("軽バンを上へ").performClick()
+        rule.onNodeWithContentDescription("2tトラックを下へ").performClick()
+        rule.waitForIdle()
+        assert(context.prefs.vehicles == listOf("軽バン", "ハイエース", "2tトラック")) { context.prefs.vehicles }
+        assert(context.prefs.vehicle == "2tトラック")
+        shot("settings-order")
+
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { home = true }
+        settle()
+        rule.onNodeWithText("2tトラック").performClick()
+        settle()
+        val tops = listOf("軽バン", "ハイエース", "2tトラック").map {
+            rule.onAllNodes(androidx.compose.ui.test.hasText(it)).fetchSemanticsNodes().last().positionInRoot.y
+        }
+        assert(tops == tops.sorted()) { tops }
+        shot("home-vehicle-order")
     }
 
     /** 停車1は登録した地点、停車2はSA、終了地点は住所だけがわかる運行。 */

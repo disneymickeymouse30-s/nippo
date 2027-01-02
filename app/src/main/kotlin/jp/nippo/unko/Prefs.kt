@@ -21,7 +21,7 @@ class Prefs(context: Context) {
         get() = MapSource.entries.firstOrNull { it.name == sp.getString("map", null) } ?: MapSource.OPEN_FREE_MAP
         set(v) = sp.edit { putString("map", v.name) }
 
-    /** 登録した車種。登録した順。 */
+    /** 登録した車種。プルダウンに出す順で、設定で並べ替えられる。 */
     var vehicles: List<String>
         get() = sp.getString("vehicles", null)?.split('\n').orEmpty().filter { it.isNotEmpty() }
         set(v) = sp.edit { putString("vehicles", v.joinToString("\n")) }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -22,12 +24,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import jp.nippo.unko.BuildConfig
 import jp.nippo.unko.MapSource
 import jp.nippo.unko.Prefs
+import jp.nippo.unko.R
 import jp.nippo.unko.app
 
 @Composable
@@ -66,7 +71,7 @@ fun SettingsScreen(onBack: () -> Unit, onSetup: () -> Unit, onLog: () -> Unit) {
     }
 }
 
-/** 車種の登録。選んだものがスタート画面の初期値になる。 */
+/** 車種の登録と並べ替え。選んだものがスタート画面の初期値になる。 */
 @Composable
 private fun Vehicles(prefs: Prefs) {
     var vehicles by remember { mutableStateOf(prefs.vehicles) }
@@ -77,17 +82,29 @@ private fun Vehicles(prefs: Prefs) {
         vehicles = list
         default = prefs.defaultVehicle
     }
+    fun move(from: Int, step: Int) {
+        // 初期値を選んでいない間は先頭が初期値になるので、並べ替える前の初期値に決める。
+        prefs.defaultVehicle = default
+        save(vehicles.toMutableList().apply { add(from + step, removeAt(from)) })
+    }
     Column {
         Text("車種", fontSize = 17.sp, fontWeight = FontWeight.Medium)
         if (vehicles.isNotEmpty()) Caption("選んだ車種が、スタート画面の初期値になります。")
-        vehicles.forEach { name ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(name == default, role = Role.RadioButton) { prefs.defaultVehicle = name; default = name },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(name == default, onClick = null)
-                Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 17.sp)
-                TextButton({ save(vehicles - name) }) { Text("削除", color = MaterialTheme.colorScheme.error) }
+        if (vehicles.size > 1) Caption("矢印で、プルダウンの順番を変えられます。")
+        vehicles.forEachIndexed { i, name ->
+            key(name) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(name == default, role = Role.RadioButton) { prefs.defaultVehicle = name; default = name },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(name == default, onClick = null)
+                    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 17.sp)
+                    if (vehicles.size > 1) {
+                        IconButton({ move(i, -1) }, enabled = i > 0) { Icon(painterResource(R.drawable.ic_up), "${name}を上へ") }
+                        IconButton({ move(i, 1) }, enabled = i < vehicles.lastIndex) { Icon(painterResource(R.drawable.ic_expand), "${name}を下へ") }
+                    }
+                    TextButton({ save(vehicles - name) }) { Text("削除", color = MaterialTheme.colorScheme.error) }
+                }
             }
         }
         OutlinedButton({ adding = true }, Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) {
