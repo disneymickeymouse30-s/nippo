@@ -1,7 +1,6 @@
 package jp.nippo.unko.ui
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import jp.nippo.unko.Diagnostics
 import jp.nippo.unko.LogLine
 import jp.nippo.unko.app
@@ -29,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @Composable
 fun LogScreen(onBack: () -> Unit) {
@@ -66,12 +63,9 @@ fun LogScreen(onBack: () -> Unit) {
 
 private suspend fun share(context: Context) {
     val file = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }
         val body = context.app.db.logs().asReversed().joinToString("\n") { "${stamp(it.timeMs)} ${it.text}" }
-        File(dir, "unko-log-${fileStamp(System.currentTimeMillis())}.txt").apply { writeText("${Diagnostics.device(context)}\n\n$body\n") }
+        exportFile(context, "unko-log-${fileStamp(System.currentTimeMillis())}.txt")
+            .apply { writeText("${Diagnostics.device(context)}\n\n$body\n") }
     }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "共有先を選ぶ"))
+    sendFile(context, file, "text/plain", "共有先を選ぶ")
 }

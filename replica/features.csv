@@ -16,7 +16,7 @@ GPS誤差と途切れの処理,区切り判定,must,no,yes,提案 R8 誤判定�
 設定画面,設定,should,yes,yes,要望(任意) S05
 停車場所のGoogleマップリンク,地図,should,no,yes,提案
 KML・GPX・CSVの書き出し,書き出し,should,no,yes,提案 マイマップに取り込み可能
-場所の住所表示,履歴,could,no,no,提案 通信が必要
+場所の住所表示,履歴,must,yes,yes,要望 Android標準の住所検索 無料 通信が必要
 Googleマップ本体のタイムラインへの書き込み,地図,could,no,skip,公開手段を確認できていないためアプリ内の地図で代替
 クラウド同期と複数ドライバー管理,共有,could,no,skip,シンプルな構成を優先
 地理院地図への切り替え,地図,should,no,yes,提案 標準の地図が停止した場合の予備
@@ -24,3 +24,9 @@ iPhone用のGPX閲覧ページ,iPhone,should,yes,no,要望 無料で実現する
 iPhone用のネイティブアプリ,iPhone,could,yes,skip,無料では7日ごとの入れ直しが必要なため
 端末のGPSによる予備の測位,記録,must,no,yes,Googleの位置が届かない・変わらないとき
 動作記録の表示と共有,設定,should,no,yes,途切れの原因調査用 場所は含まない
+SA・PAの名前の自動記録,履歴,must,yes,yes,要望 全国の一覧を同梱 通信不要
+地点名の登録と自動記録,履歴,must,yes,yes,要望 半径100m 過去の記録にも付く
+月の集計,集計,must,yes,yes,要望 車種別と日別
+日報と月報のPDF,集計,must,yes,yes,要望
+運行終了後にスタート画面を初期状態へ戻す,トップ,must,yes,yes,要望
+車種の登録とスタート画面での選択,トップ,must,yes,yes,要望

@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,7 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,12 +39,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jp.nippo.core.SegmentType
 import jp.nippo.unko.LiveState
+import jp.nippo.unko.PlaceNames
+import jp.nippo.unko.Prefs
+import jp.nippo.unko.R
 import jp.nippo.unko.RecordingService
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
@@ -58,11 +68,14 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
     val forceStoppedAt = remember(live?.tripId) { context.app.prefs.forceStoppedAt }
 
     // サービスが止まっていても、終了していない運行があれば「運行終了」を押せるようにする。
-    var active by remember { mutableStateOf<Trip?>(null) }
-    var lastPointAt by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(live?.tripId, finished) {
-        withContext(Dispatchers.IO) { context.app.db.activeTrip() }.let { active = it }
+    // サービスが動いている間は持たない。残しておくと、終了した直後に「記録が止まっています」と出てしまう。
+    val active by produceState<Trip?>(null, live == null, finished) {
+        value = if (live == null) withContext(Dispatchers.IO) { context.app.db.activeTrip() } else null
     }
+    val stopName by produceState<String?>(null, live?.stopPos) {
+        value = live?.stopPos?.let { withContext(Dispatchers.IO) { PlaceNames(context.app.db.places(), emptyMap()).name(it) } }
+    }
+    var lastPointAt by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(confirm) {
         if (confirm) {
             lastPointAt = withContext(Dispatchers.IO) {
@@ -84,7 +97,7 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Status(live, recording, now)
+            Status(live, recording, now, stopName)
         }
         Column(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
@@ -106,6 +119,7 @@ fun HomeScreen(onHistory: () -> Unit, onSettings: () -> Unit, onSetup: () -> Uni
                     }
                 }
             }
+            if (!recording && context.app.prefs.vehicles.isNotEmpty()) key(finished) { VehiclePicker(context.app.prefs) }
             BigButton("運行開始", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, enabled = !recording) {
                 when {
                     !ready.location -> onSetup()
@@ -161,9 +175,31 @@ private fun NavButton(label: String, onClick: () -> Unit) = TextButton(onClick) 
     Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, letterSpacing = 1.sp)
 }
 
+/** 設定で登録した車種から選ぶ。登録がなければ出さない。 */
+@Composable
+private fun VehiclePicker(prefs: Prefs) {
+    val vehicles = remember { prefs.vehicles }
+    var selected by remember { mutableStateOf(prefs.vehicle) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface({ open = true }, shape = ButtonShape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Caption("車種")
+                Text(selected ?: return@Row, Modifier.weight(1f).padding(horizontal = 14.dp), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(R.drawable.ic_expand), null)
+            }
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            vehicles.forEach {
+                DropdownMenuItem(text = { Text(it, fontSize = 18.sp) }, onClick = { open = false; selected = it; prefs.vehicle = it })
+            }
+        }
+    }
+}
+
 /** 今の状態と経過時間。待機中は現在時刻を出す。 */
 @Composable
-private fun Status(live: LiveState?, recording: Boolean, now: Long) {
+private fun Status(live: LiveState?, recording: Boolean, now: Long, stopName: String?) {
     val scheme = MaterialTheme.colorScheme
     val (label, color) = when {
         live == null && recording -> "記録が止まっています" to scheme.error
@@ -180,7 +216,8 @@ private fun Status(live: LiveState?, recording: Boolean, now: Long) {
         if (live == null) clock(now) else stopwatch(now - live.segmentStartedAt),
         style = figures(68.sp, FontWeight.Light), maxLines = 1,
     )
-    Caption(if (live == null) date(now) else "${clock(live.startedAt)} に運行を開始")
+    if (live != null && stopName != null) Text(stopName, Modifier.padding(bottom = 6.dp), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    Caption(if (live == null) date(now) else listOfNotNull("${clock(live.startedAt)} に運行を開始", live.vehicle).joinToString("  "))
     if (live?.lastFixAt != null && now - live.lastFixAt > 60_000) {
         Text(
             "GPSが${duration(now - live.lastFixAt)}届いていません",

@@ -6,7 +6,12 @@
 - 半径30mの範囲に5分とどまると、**止まった時刻に遡って**停車にします。
 - 停車地点から30m離れると停車を終え、次の走行を始めます。
 - 履歴で経路を地図に表示し、走行ごとの開始場所と終了場所をGoogleマップで開けます。
-- 記録は端末の中だけに保存します。CSV、KML(Googleマイマップ用)、GPXで書き出せます。
+- 停車した場所には、全国の高速道路のSA・PAの名前、自分で登録した地点名、住所の順で名前が付きます。
+  登録した地点名は、半径100m以内のこれからの停車にも、過去の停車にも付きます。
+- 車種を登録しておくと、スタート画面のプルダウンで選んで記録できます。
+- 月ごとに集計し、日報と月報をPDFにできます。
+- 記録は端末の中だけに保存します。CSV、KML(Googleマイマップ用)、GPXでも書き出せます。
+  住所を調べるときだけ、その地点の位置をAndroidの住所検索(Google)に送ります。
 
 ## 端末への入れ方
 
@@ -29,6 +34,8 @@ Googleの位置情報サービスから位置が届かないときや同じ位�
 | --- | --- |
 | `core/` | 走行と停車の区切り判定、書き出し。Androidに依存しない |
 | `app/` | アプリ本体。`RecordingService` が記録を担当 |
+| `core/src/main/resources/sapa.tsv` | 全国のSA・PAの名前と敷地の形 |
+| `scripts/sapa.py` | SA・PAのデータを作り直すスクリプト。使い方はファイルの先頭 |
 | `scripts/e2e.py` | エミュレーターでの通しテスト(スリープ、強制終了、再起動を含む) |
 | `replica/` | 計画書と機能一覧 |
 
@@ -39,3 +46,8 @@ Googleの位置情報サービスから位置が届かないときや同じ位�
 
 配布用APKの署名には、ルートに `keystore.properties`(`storeFile` `storePassword` `keyAlias` `keyPassword`)が必要です。
 **署名鍵とパスワードは絶対にコミットしないでください。** 鍵を失うと、既存のアプリを上書き更新できなくなります。
+
+## 使っているデータ
+
+- SA・PAの名前と敷地(`sapa.tsv`): © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors。このファイルは[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)で利用できます。
+- 地図: [OpenFreeMap](https://openfreemap.org/) © OpenMapTiles、Data from OpenStreetMap / [地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)

@@ -3,7 +3,6 @@ package jp.nippo.unko.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,18 +17,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -43,47 +47,57 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import androidx.core.content.FileProvider
 import jp.nippo.core.Export
-import jp.nippo.core.Gap
 import jp.nippo.core.LatLng
 import jp.nippo.core.Segment
 import jp.nippo.core.SegmentType
 import jp.nippo.core.TripResult
+import jp.nippo.core.distanceM
 import jp.nippo.core.googleMapsUrl
+import jp.nippo.unko.PlaceNames
 import jp.nippo.unko.R
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
+import jp.nippo.unko.dateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.ZoneId
 
-private data class Loaded(val trip: Trip, val result: TripResult, val now: Long)
+/** [addressing] は住所を調べている途中。 */
+data class Loaded(val trip: Trip, val result: TripResult, val names: PlaceNames, val now: Long, val addressing: Boolean)
 
 @Composable
 fun DetailScreen(tripId: Long, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val loaded by produceState<Loaded?>(null, tripId) {
+    var edits by remember { mutableIntStateOf(0) } // 名前や車種を変えるたびに増やし、読み直す
+    val loaded by produceState<Loaded?>(null, tripId, edits) {
+        val app = context.app
         while (true) {
-            value = withContext(Dispatchers.IO) {
+            val data = withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis()
-                context.app.db.trip(tripId)?.let { Loaded(it, context.app.db.compute(it, now), now) }
-            }
-            if (value?.trip?.endedAt != null) break
+                app.db.trip(tripId)?.let { Loaded(it, app.db.compute(it, now), app.addressBook.names(tripId), now, addressing = true) }
+            } ?: break
+            value = data
+            app.addressBook.fill(tripId, data.result)
+            value = data.copy(names = withContext(Dispatchers.IO) { app.addressBook.names(tripId) }, addressing = false)
+            if (data.trip.endedAt != null) break
             delay(10_000) // 記録中の運行は表示を更新し続ける
         }
     }
     var focus by remember { mutableStateOf<Segment?>(null) }
     var menu by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<LatLng?>(null) }
+    var vehicle by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         val data = loaded
@@ -91,11 +105,17 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
             if (data != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "メニュー") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    if (data.trip.endedAt != null) {
+                        DropdownMenuItem(text = { Text("日報をPDFにする") }, onClick = { menu = false; report = true })
+                    }
                     listOf("CSV(表計算)" to "csv", "KML(マイマップ)" to "kml", "GPX" to "gpx").forEach { (label, ext) ->
                         DropdownMenuItem(text = { Text("${label}で書き出す") }, onClick = {
                             menu = false
                             scope.launch { share(context, data, ext) }
                         })
+                    }
+                    if (context.app.prefs.vehicles.isNotEmpty()) {
+                        DropdownMenuItem(text = { Text("車種を変更") }, onClick = { menu = false; vehicle = true })
                     }
                     if (data.trip.endedAt != null) {
                         DropdownMenuItem(
@@ -108,7 +128,22 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
         }
         if (data == null) return@Column
         RouteMap(data.result, focus, context.app.prefs.mapSource, Modifier.fillMaxWidth().weight(0.45f))
-        Timeline(data.result, data.now, Modifier.weight(0.55f)) { focus = it }
+        Timeline(data, Modifier.weight(0.55f), onName = { naming = it }) { focus = it }
+    }
+
+    val data = loaded
+    if (report && data != null) DailyPdf(dateOf(data.trip.startedAt)) { report = false }
+    naming?.let { pos ->
+        if (data != null) PlaceDialog(pos, data.names, onClose = { naming = null }) {
+            naming = null
+            edits++
+        }
+    }
+    if (vehicle && data != null) {
+        VehicleDialog(data.trip, onClose = { vehicle = false }) {
+            vehicle = false
+            edits++
+        }
     }
 
     if (delete) {
@@ -135,33 +170,35 @@ private fun TripResult.total(type: SegmentType, now: Long) =
 
 /** 集計と、走行・停車を1本の線でつないだ時系列。 */
 @Composable
-internal fun Timeline(result: TripResult, now: Long, modifier: Modifier = Modifier, onFocus: (Segment) -> Unit) {
+internal fun Timeline(data: Loaded, modifier: Modifier = Modifier, onName: (LatLng) -> Unit, onFocus: (Segment) -> Unit) {
+    val result = data.result
     val rows = Export.labeled(result)
     LazyColumn(modifier, contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 28.dp)) {
         item {
             val scheme = MaterialTheme.colorScheme
             val stats = listOf(
                 Triple("距離", km(result.distanceM), scheme.onSurface),
-                Triple("走行", duration(result.total(SegmentType.DRIVE, now)), scheme.primary),
-                Triple("停車", duration(result.total(SegmentType.STOP, now)), scheme.tertiary),
+                Triple("走行", duration(result.total(SegmentType.DRIVE, data.now)), scheme.primary),
+                Triple("停車", duration(result.total(SegmentType.STOP, data.now)), scheme.tertiary),
             )
             Row(Modifier.fillMaxWidth()) { stats.forEach { Caption(it.first, Modifier.weight(1f)) } }
             // 数字だけの欄と漢字を含む欄で高さがずれないよう、基準線でそろえる。
-            Row(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+            Row(Modifier.fillMaxWidth()) {
                 stats.forEach { (_, value, color) ->
                     Text(value, Modifier.weight(1f).alignByBaseline(), color = color, style = figures(20.sp, FontWeight.Medium), maxLines = 1)
                 }
             }
+            Caption(data.trip.vehicle?.let { "車種  $it" } ?: "", Modifier.padding(top = 4.dp, bottom = 14.dp))
         }
         itemsIndexed(rows) { i, (label, s) ->
-            SegmentRow(label, s, now, result.gaps, last = i == rows.lastIndex) { onFocus(s) }
+            SegmentRow(label, s, data, first = i == 0, last = i == rows.lastIndex, onName) { onFocus(s) }
         }
     }
 }
 
 @Composable
-private fun SegmentRow(label: String, s: Segment, now: Long, gaps: List<Gap>, last: Boolean, onFocus: () -> Unit) {
-    val end = s.endMs ?: now
+private fun SegmentRow(label: String, s: Segment, data: Loaded, first: Boolean, last: Boolean, onName: (LatLng) -> Unit, onFocus: () -> Unit) {
+    val end = s.endMs ?: data.now
     val stop = s.type == SegmentType.STOP
     val scheme = MaterialTheme.colorScheme
     val color = if (stop) scheme.tertiary else scheme.primary
@@ -186,13 +223,14 @@ private fun SegmentRow(label: String, s: Segment, now: Long, gaps: List<Gap>, la
                     style = figures(17.sp, FontWeight.Medium),
                 )
             }
+            // 名前の登録は停車と、運行の最初と最後に出す。走行の両端は隣の停車と同じ地点なので省く。
             if (stop) {
-                Place("${clock(s.startMs)}〜${s.endMs?.let(::clock) ?: ""}", s.startPos)
+                Spot("${clock(s.startMs)}〜${s.endMs?.let(::clock) ?: ""}", s.startPos, data, onName)
             } else {
-                Place("${clock(s.startMs)} 開始", s.startPos)
-                if (s.endMs != null) Place("${clock(end)} 終了", s.endPos)
+                Spot("${clock(s.startMs)} 開始", s.startPos, data, onName.takeIf { first })
+                if (s.endMs != null) Spot("${clock(end)} 終了", s.endPos, data, onName.takeIf { last })
             }
-            gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
+            data.result.gaps.filter { it.fromMs < end && it.toMs > s.startMs }.forEach {
                 val from = maxOf(it.fromMs, s.startMs)
                 val to = minOf(it.toMs, end)
                 Text("記録なし ${clock(from)}〜${clock(to)}(${duration(to - from)})", color = scheme.error, fontSize = 14.sp)
@@ -201,8 +239,9 @@ private fun SegmentRow(label: String, s: Segment, now: Long, gaps: List<Gap>, la
     }
 }
 
+/** 時刻、Googleマップへのリンク、地点の名前(なければ住所)。[onName] があれば名前を登録できる。 */
 @Composable
-private fun Place(label: String, pos: LatLng?) {
+private fun Spot(label: String, pos: LatLng?, data: Loaded, onName: ((LatLng) -> Unit)?) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = figures(16.sp))
@@ -217,13 +256,95 @@ private fun Place(label: String, pos: LatLng?) {
             Caption("位置なし")
         }
     }
+    if (pos == null) return
+    val name = data.names.name(pos)
+    if (name != null) {
+        Text(name, Modifier.padding(end = 8.dp), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    } else {
+        Text(
+            data.names.address(pos) ?: if (data.addressing) "住所を調べています" else "住所は、通信できるときに開くと表示されます",
+            Modifier.padding(end = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp,
+        )
+    }
+    if (onName != null) {
+        TextButton({ onName(pos) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text(if (name == null) "地点名を登録" else "地点名を変更", fontSize = 15.sp)
+        }
+    }
+}
+
+/** 地点名の登録と変更。登録した地点から離れた停車では、別の地点として登録するかを選べる。 */
+@Composable
+private fun PlaceDialog(pos: LatLng, names: PlaceNames, onClose: () -> Unit, onSaved: () -> Unit) {
+    val db = LocalContext.current.app.db
+    val scope = rememberCoroutineScope()
+    val current = names.registered(pos)
+    val away = current?.let { distanceM(it.pos, pos) } ?: 0.0
+    var separate by remember { mutableStateOf(away > 30) }
+    fun save(work: () -> Unit) {
+        scope.launch {
+            withContext(Dispatchers.IO) { work() }
+            onSaved()
+        }
+    }
+    NameDialog(
+        title = if (names.name(pos) == null) "地点名を登録" else "地点名を変更",
+        initial = names.name(pos).orEmpty(), hint = "例: 本社倉庫", action = "登録する", onClose = onClose,
+        extra = {
+            if (current != null && away > 30) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(separate, role = Role.Checkbox) { separate = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(separate, onCheckedChange = null)
+                    Text("「${current.name}」とは別の地点にする", Modifier.padding(start = 10.dp), fontSize = 15.sp)
+                }
+            }
+            Caption("ここから${PlaceNames.RADIUS_M.toInt()}m以内の停車に、これまでの記録も含めて、この名前が付きます。")
+            if (current != null) {
+                TextButton({ save { db.deletePlace(current.id) } }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text("「${current.name}」の登録を削除", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+    ) { name -> save { if (current == null || separate) db.addPlace(name, pos) else db.renamePlace(current.id, name) } }
+}
+
+/** 記録した後の車種の修正。 */
+@Composable
+private fun VehicleDialog(trip: Trip, onClose: () -> Unit, onSaved: () -> Unit) {
+    val app = LocalContext.current.app
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("車種を変更") },
+        text = {
+            Column {
+                (app.prefs.vehicles + null).forEach { name ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(name == trip.vehicle, role = Role.RadioButton) {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { app.db.setVehicle(trip.id, name) }
+                                onSaved()
+                            }
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(name == trip.vehicle, onClick = null)
+                        Text(name ?: "未設定", Modifier.padding(start = 12.dp), fontSize = 17.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("やめる") } },
+    )
 }
 
 private fun openMaps(context: Context, pos: LatLng) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, googleMapsUrl(pos).toUri()))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "地図を開けるアプリがありません", Toast.LENGTH_LONG).show()
+        toast(context, "地図を開けるアプリがありません")
     }
 }
 
@@ -231,20 +352,16 @@ private suspend fun share(context: Context, d: Loaded, ext: String) {
     val file = withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()
         val text = when (ext) {
-            "csv" -> Export.csv(d.result, zone)
-            "kml" -> Export.kml(d.result, zone)
+            "csv" -> Export.csv(d.result, zone, d.names::label)
+            "kml" -> Export.kml(d.result, zone, d.names::label)
             else -> Export.gpx(context.app.db.points(d.trip.id))
         }
-        val dir = File(context.cacheDir, "export").apply { deleteRecursively(); mkdirs() }
-        File(dir, "unko-${fileStamp(d.trip.startedAt)}.$ext").apply { writeText(text) }
+        exportFile(context, "unko-${fileStamp(d.trip.startedAt)}.$ext").apply { writeText(text) }
     }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val mime = when (ext) {
         "csv" -> "text/csv"
         "kml" -> "application/vnd.google-earth.kml+xml"
         else -> "application/gpx+xml"
     }
-    val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "書き出し先を選ぶ"))
+    sendFile(context, file, mime, "書き出し先を選ぶ")
 }

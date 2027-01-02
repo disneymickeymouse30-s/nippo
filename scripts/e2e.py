@@ -3,13 +3,15 @@
 
 画面を消してDozeを強制した状態で 走行→停車(5分超)→走行 を再現し、
 途中でアプリのプロセスを強制終了し、最後に端末の再起動も行う。
+停車するのは海老名SA(下り)の中で、SAの名前が記録に付くことも確かめる。
 """
 import base64, io, os, re, sqlite3, subprocess, sys, tempfile, threading, time
 
 PKG = "jp.nippo.unko"
 OUT = "e2e-out"
 os.makedirs(OUT, exist_ok=True)
-pos = [35.6812, 139.7671]
+pos = [35.4306, 139.3905]  # 海老名SA(下り)の約900m西。東へ走ると敷地を通る
+SA_LNG = 139.4006  # 敷地の中ほど
 speed = [0.0]  # 東向き m/s
 running = True
 failures = []
@@ -56,11 +58,12 @@ def dump():
     return xml
 
 
-def tap(text, tries=15):
+def tap(text, tries=15, last=False, attr="(?:text|content-desc)"):
+    """文字を含む部品を押す。複数あれば最初のもの、[last] なら最後のもの。"""
     for _ in range(tries):
-        m = re.search(r'(?:text|content-desc)="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), dump())
+        m = re.findall(r'%s="[^"]*%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % (attr, re.escape(text)), dump())
         if m:
-            x1, y1, x2, y2 = map(int, m.groups())
+            x1, y1, x2, y2 = map(int, m[-1 if last else 0])
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             time.sleep(2)
             return
@@ -71,14 +74,35 @@ def tap(text, tries=15):
     raise RuntimeError(f"「{text}」が画面にない")
 
 
+def enter(text):
+    """開いている画面の入力欄に書く。adbから送れるのは英数字だけ。"""
+    tap("android.widget.EditText", attr="class")
+    sh(f"input text {text}")
+    time.sleep(1)
+
+
+def read_all(swipes=3):
+    """詳細の一覧を下まで送りながら、表示された文字を集める。"""
+    xml = dump()
+    for _ in range(swipes):
+        sh("input swipe 540 2100 540 1500 400")
+        time.sleep(1)
+        xml += dump()
+    return xml
+
+
+def show(name, image, quality=55):
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, "JPEG", quality=quality)
+    print(f"IMG {name} {base64.b64encode(buf.getvalue()).decode()}", flush=True)
+
+
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     try:
         from PIL import Image
-        buf = io.BytesIO()
-        Image.open(f"{OUT}/{name}.png").convert("RGB").resize((360, 800)).save(buf, "JPEG", quality=55)
-        print(f"IMG {name} {base64.b64encode(buf.getvalue()).decode()}", flush=True)
+        show(name, Image.open(f"{OUT}/{name}.png").convert("RGB").resize((360, 800)))
     except Exception as e:  # noqa: BLE001  画像はあくまで参考。検証は続ける
         print("画像を出力できない:", e)
 
@@ -150,7 +174,8 @@ def main():
 
     mode = sleep_device()
     note(mode == "IDLE", f"画面オフでDozeに入った ({mode})")
-    time.sleep(60)
+    while pos[1] < SA_LNG:
+        time.sleep(0.5)
     speed[0] = 0
     stopped = time.time()
     time.sleep(120)
@@ -215,8 +240,11 @@ def main():
     time.sleep(12)
     shot("6-detail")
     route_visible("6-detail")
-    text = dump()
+    text = read_all()
+    shot("6-detail-list")
     note(all(w in text for w in ("走行1", "停車1", "Googleマップで開く")), "詳細に走行と停車とリンクが並ぶ")
+    note("海老名SA(下り)" in text, "SAに停車すると、SAの名前が付く")
+    print("::notice::住所の表示:", sorted(set(re.findall(r'text="([^"]*(?:[都道府県]|住所)[^"]*)"', text))))
     tap("Googleマップで開く")
     time.sleep(4)
     acts = sh("dumpsys activity activities")
@@ -228,6 +256,95 @@ def main():
     note(any("記録を再開" in t for t in text), "動作記録に再開が残る")
     note(bool(links) and PKG not in focus, f"リンクがGoogleマップを開く ({links[:1]} {focus})")
     shot("7-maps")
+
+
+def finish_trip():
+    tap("運行終了")
+    tap("終了する")
+    time.sleep(2)
+
+
+def names(apk):
+    """車種、地点名、月の集計、PDF。配布用ビルドで通しで使う。"""
+    adb("install", "-g", apk, check=True, timeout=180)
+    sh(f"dumpsys deviceidle whitelist +{PKG}")
+    sh("cmd location set-location-enabled true")
+    threading.Thread(target=feed, daemon=True).start()
+    sh(f"am start -W -n {PKG}/.MainActivity")
+    tap("準備完了")
+    tap("設定")
+    for name in ("2t-Truck", "HiAce"):
+        tap("車種を追加")
+        enter(name)
+        shot(f"20-enter-{name}")
+        tap("追加する")
+    shot("21-vehicles")
+    tap("戻る")
+    xml = dump()
+    note("2t-Truck" in xml and "HiAce" not in xml, "最初に登録した車種が、スタート画面の初期値になる")
+    tap("2t-Truck")
+    shot("22-vehicle-menu")
+    tap("HiAce")
+    speed[0] = 12
+    tap("運行開始")
+    time.sleep(30)
+    note("HiAce" in dump(), "選んだ車種で記録する")
+    speed[0] = 0
+    time.sleep(5)
+    finish_trip()
+    xml = dump()
+    note("待機中" in xml and "2t-Truck" in xml and "HiAce" not in xml, "終了すると、スタート画面が初期状態に戻る")
+    shot("23-finished")
+
+    tap("履歴")
+    note("HiAce" in dump(), "履歴に車種が出る")
+    shot("24-history")
+    tap("停車")
+    time.sleep(8)
+    tap("地点名を登録", last=True)  # 到着した場所
+    enter("Souko-A")
+    shot("25-place")
+    tap("登録する")
+    note("Souko-A" in dump(), "記録済みの地点に名前を登録できる")
+    for _ in range(2):
+        tap("戻る")
+    tap("運行開始")  # 同じ場所から次の運行
+    time.sleep(15)
+    finish_trip()
+    tap("履歴")
+    tap("停車")
+    time.sleep(8)
+    shot("26-named")
+    note("Souko-A" in read_all(1), "次の運行でも、登録した名前が自動で付く")
+
+    tap("戻る")
+    tap("集計とPDF")
+    shot("27-month")
+    xml = dump()
+    note("HiAce" in xml and "2t-Truck" in xml and "日別" in xml, "月の集計に車種別と日別が出る")
+    for button in ("月報をPDFにする", "日報PDF"):
+        tap(button)
+        tap("この端末に保存", tries=30)
+        shot("28-saved" if button == "日報PDF" else "28-saved-month")
+        tap("閉じる")
+    pdfs()
+
+
+def pdfs():
+    """「ダウンロード」に保存したPDFを取り出し、文字と見た目を確かめる。"""
+    import pypdfium2
+    text = {}
+    for file in sh("ls /sdcard/Download").splitlines():
+        if not file.endswith(".pdf"):
+            continue
+        adb("pull", f"/sdcard/Download/{file}", f"{OUT}/{file}", check=True)
+        pdf = pypdfium2.PdfDocument(f"{OUT}/{file}")
+        kind = "daily" if "日報" in file else "monthly"
+        text[kind] = "".join(page.get_textpage().get_text_range() for page in pdf)
+        show(f"29-pdf-{kind}", pdf[0].render(scale=1.5).to_pil(), 70)
+        print(f"PDF {file}: {len(pdf)}ページ\n{text[kind]}")
+    note("HiAce" in text.get("monthly", "") and "2t-Truck" in text.get("monthly", ""), "月報をPDFで保存できる")
+    note("Souko-A" in text.get("daily", ""), "日報をPDFで保存でき、地点名が載る")
 
 
 def logs():
@@ -368,7 +485,7 @@ def force_stopped():
 
 try:
     sh("settings put global hide_error_dialogs 1")  # ホーム画面の応答なし表示などを重ねない
-    {"trip": main, "backup": gps_backup, "release": lambda: release_smoke(sys.argv[1])}[sys.argv[2]]()
+    {"trip": main, "backup": gps_backup, "release": lambda: release_smoke(sys.argv[1]), "names": lambda: names(sys.argv[1])}[sys.argv[2]]()
 except Exception as e:  # noqa: BLE001
     note(False, f"中断: {e}")
 finally:

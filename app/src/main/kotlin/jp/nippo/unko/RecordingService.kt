@@ -32,12 +32,14 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import jp.nippo.core.Fix
+import jp.nippo.core.LatLng
 import jp.nippo.core.SegmentType
 import jp.nippo.core.Segmenter
 import jp.nippo.core.SourcePicker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
 
 data class LiveState(
@@ -46,6 +48,8 @@ data class LiveState(
     val type: SegmentType,
     val segmentStartedAt: Long,
     val lastFixAt: Long?,
+    val stopPos: LatLng?,
+    val vehicle: String?,
 )
 
 /**
@@ -154,7 +158,7 @@ class RecordingService : Service() {
     private fun begin(create: Boolean, at: Long) {
         if (trip != null) return
         val t = app.db.activeTrip()
-            ?: if (create) app.db.startTrip(at, app.prefs.stopMinutes, app.prefs.restartMeters) else null
+            ?: if (create) app.db.startTrip(at, app.prefs.stopMinutes, app.prefs.restartMeters, app.prefs.vehicle) else null
         if (t == null) {
             stopSelf()
             return
@@ -261,7 +265,13 @@ class RecordingService : Service() {
     private fun finish(at: Long) {
         stopLocation()
         log("運行終了")
-        (trip ?: app.db.activeTrip())?.let { app.db.finishTrip(it, at) }
+        (trip ?: app.db.activeTrip())?.let { t ->
+            val result = app.db.finishTrip(t, at)
+            app.scope.launch { app.addressBook.fill(t.id, result) }
+        }
+        // スタート画面を初期状態に戻す。前の運行の知らせと車種の選択を残さない。
+        app.prefs.forceStoppedAt = 0
+        app.prefs.vehicle = null
         trip = null
         segmenter = null
         _state.value = null
@@ -274,7 +284,7 @@ class RecordingService : Service() {
     private fun publish() {
         val t = trip ?: return
         val s = segmenter ?: return
-        _state.value = LiveState(t.id, t.startedAt, s.currentType, s.currentStartMs, s.lastFixMs)
+        _state.value = LiveState(t.id, t.startedAt, s.currentType, s.currentStartMs, s.lastFixMs, s.currentStopPos, t.vehicle)
     }
 
     private fun updateNotification() {

@@ -31,7 +31,7 @@ class RecordingTest {
     }
 
     private fun waitFor(check: () -> Boolean) {
-        repeat(100) {
+        repeat(1000) { // ほかのビルドと同時に動くと遅くなるので、長めに待つ
             shadowOf(Looper.getMainLooper()).idle()
             if (check()) return
             Thread.sleep(20)
@@ -59,24 +59,46 @@ class RecordingTest {
         assertEquals(0, context.db.points(trip.id).size)
     }
 
-    @Test fun `前の版のデータベースを更新しても履歴が残る`() {
-        val name = context.getDatabasePath("unko.db")
+    /** 配布済みの版が作ったデータベースを、当時の定義のまま用意する。 */
+    private fun upgradeFrom(version: Int) {
+        val file = context.getDatabasePath("unko.db")
         context.db.close()
-        name.delete()
-        val trip = Db(context).use { seed2(it) }
-        android.database.sqlite.SQLiteDatabase.openDatabase(name.path, null, 0).use {
-            it.execSQL("DROP TABLE log")
-            it.version = 1
+        file.delete()
+        file.parentFile!!.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use {
+            it.execSQL(
+                "CREATE TABLE trip(id INTEGER PRIMARY KEY AUTOINCREMENT, startedAt INTEGER NOT NULL, endedAt INTEGER, " +
+                    "stopMinutes INTEGER NOT NULL, restartMeters INTEGER NOT NULL, distanceM REAL NOT NULL DEFAULT 0, " +
+                    "driveMs INTEGER NOT NULL DEFAULT 0, stopMs INTEGER NOT NULL DEFAULT 0)",
+            )
+            it.execSQL(
+                "CREATE TABLE point(tripId INTEGER NOT NULL REFERENCES trip(id) ON DELETE CASCADE, t INTEGER NOT NULL, " +
+                    "lat REAL NOT NULL, lng REAL NOT NULL, acc REAL NOT NULL, PRIMARY KEY(tripId, t)) WITHOUT ROWID",
+            )
+            if (version >= 2) it.execSQL("CREATE TABLE log(t INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(t, text)) WITHOUT ROWID")
+            it.execSQL("INSERT INTO trip VALUES(7, 1800000000000, 1800000600000, 5, 30, 1234.5, 400000, 200000)")
+            it.execSQL("INSERT INTO point VALUES(7, 1800000001000, 35.0, 139.0, 8)")
+            it.version = version
         }
         Db(context).use {
-            assertEquals(1, it.points(trip.id).size)
+            val trip = it.trip(7)!!
+            assertEquals(1234.5, trip.distanceM, 0.01)
+            assertNull(trip.vehicle)
+            assertEquals(1, it.points(7).size)
             it.log(LogLine(1, "a"))
             it.log(LogLine(1, "a"))
             assertEquals(1, it.logs().size)
+            it.setVehicle(7, "2tトラック")
+            assertEquals("2tトラック", it.trip(7)!!.vehicle)
+            it.addPlace("本社", jp.nippo.core.LatLng(35.0, 139.0))
+            it.saveAddress(7, 1, "東京都")
+            assertEquals(1, it.places().size)
+            assertEquals(mapOf(1L to "東京都"), it.addresses(7))
         }
     }
 
-    private fun seed2(db: Db) = db.startTrip(1_800_000_000_000, 5, 30).also { db.addPoint(it.id, Fix(it.startedAt + 1, 35.0, 139.0, 8f)) }
+    @Test fun `0_3までの版から更新しても履歴が残る`() = upgradeFrom(1)
+    @Test fun `0_4の版から更新しても履歴が残る`() = upgradeFrom(2)
 
     @Test fun `Googleの位置が届かなければ端末のGPSで記録する`() {
         shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)

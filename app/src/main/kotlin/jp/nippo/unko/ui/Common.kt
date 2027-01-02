@@ -35,6 +35,7 @@ import jp.nippo.unko.R
 import jp.nippo.unko.Readiness
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -127,11 +128,12 @@ private fun format(pattern: String, ms: Long) =
     DateTimeFormatter.ofPattern(pattern, Locale.JAPAN).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
 fun date(ms: Long) = format("M月d日(E)", ms)
-fun month(ms: Long) = format("yyyy年M月", ms)
 fun day(ms: Long) = format("d", ms)
 fun weekday(ms: Long) = format("E", ms)
 fun clock(ms: Long) = format("H:mm", ms)
 fun stamp(ms: Long) = format("M/d H:mm:ss", ms)
+fun stampMinute(ms: Long) = format("yyyy/M/d H:mm", ms)
+fun fullDate(d: LocalDate): String = DateTimeFormatter.ofPattern("yyyy年M月d日(E)", Locale.JAPAN).format(d)
 fun fileStamp(ms: Long) = format("yyyyMMdd-HHmm", ms)
 fun km(m: Double) = String.format(Locale.US, "%.1fkm", m / 1000)
 

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import jp.nippo.core.Fix
+import jp.nippo.core.LatLng
 import jp.nippo.core.Segmenter
 import jp.nippo.core.TripResult
 
@@ -19,6 +20,7 @@ data class Trip(
     val distanceM: Double,
     val driveMs: Long,
     val stopMs: Long,
+    val vehicle: String?,
 ) {
     val config get() = configOf(stopMinutes, restartMeters)
 }
@@ -27,7 +29,7 @@ data class Trip(
  * 測位の生データだけを保存し、走行と停車の区間はそこから計算する。
  * 途中でアプリが落ちても、保存済みの測位から同じ区間を復元できる。
  */
-class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
+class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 3) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -46,13 +48,66 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
                 lat REAL NOT NULL, lng REAL NOT NULL, acc REAL NOT NULL, PRIMARY KEY(tripId, t)) WITHOUT ROWID""",
         )
         createLog(db)
+        addNames(db)
     }
 
     private fun createLog(db: SQLiteDatabase) =
         db.execSQL("CREATE TABLE log(t INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(t, text)) WITHOUT ROWID")
 
+    /** 車種、登録した地点、調べた住所。住所は通った場所の記録でもあるので、運行を削除すると一緒に消す。 */
+    private fun addNames(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE trip ADD COLUMN vehicle TEXT")
+        db.execSQL("CREATE TABLE place(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL)")
+        db.execSQL(
+            """CREATE TABLE address(
+                tripId INTEGER NOT NULL REFERENCES trip(id) ON DELETE CASCADE,
+                spot INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(tripId, spot)) WITHOUT ROWID""",
+        )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createLog(db)
+        if (oldVersion < 3) addNames(db)
+    }
+
+    fun places(): List<Place> =
+        readableDatabase.query("place", arrayOf("id", "name", "lat", "lng"), null, null, null, null, "id")
+            .use { c -> c.map { Place(getLong(0), getString(1), LatLng(getDouble(2), getDouble(3))) } }
+
+    fun addPlace(name: String, pos: LatLng) {
+        writableDatabase.insertOrThrow(
+            "place", null,
+            ContentValues().apply {
+                put("name", name)
+                put("lat", pos.lat)
+                put("lng", pos.lng)
+            },
+        )
+    }
+
+    fun renamePlace(id: Long, name: String) {
+        writableDatabase.update("place", ContentValues().apply { put("name", name) }, "id=?", arrayOf(id.toString()))
+    }
+
+    fun deletePlace(id: Long) {
+        writableDatabase.delete("place", "id=?", arrayOf(id.toString()))
+    }
+
+    /** 運行ごとに控えた住所。キーは [spotKey]。 */
+    fun addresses(tripId: Long): Map<Long, String> =
+        readableDatabase.query("address", arrayOf("spot", "text"), "tripId=?", arrayOf(tripId.toString()), null, null, null)
+            .use { c -> c.map { getLong(0) to getString(1) }.toMap() }
+
+    fun saveAddress(tripId: Long, spot: Long, text: String) {
+        // 調べている間に運行が削除されていたら、何もしない。
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO address(tripId, spot, text) SELECT id, ?, ? FROM trip WHERE id=?",
+            arrayOf<Any>(spot, text, tripId),
+        )
+    }
+
+    fun setVehicle(tripId: Long, vehicle: String?) {
+        writableDatabase.update("trip", ContentValues().apply { put("vehicle", vehicle) }, "id=?", arrayOf(tripId.toString()))
     }
 
     fun log(line: LogLine) {
@@ -68,13 +123,14 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
         writableDatabase.delete("log", "t < ?", arrayOf(beforeMs.toString()))
     }
 
-    fun startTrip(startedAt: Long, stopMinutes: Int, restartMeters: Int): Trip {
+    fun startTrip(startedAt: Long, stopMinutes: Int, restartMeters: Int, vehicle: String? = null): Trip {
         val id = writableDatabase.insertOrThrow(
             "trip", null,
             ContentValues().apply {
                 put("startedAt", startedAt)
                 put("stopMinutes", stopMinutes)
                 put("restartMeters", restartMeters)
+                put("vehicle", vehicle)
             },
         )
         return checkNotNull(trip(id))
@@ -94,7 +150,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
         )
     }
 
-    fun finishTrip(trip: Trip, endedAt: Long) {
+    fun finishTrip(trip: Trip, endedAt: Long): TripResult {
         val end = maxOf(endedAt, trip.startedAt)
         val r = compute(trip.copy(endedAt = end), end)
         writableDatabase.update(
@@ -107,6 +163,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
             },
             "id=?", arrayOf(trip.id.toString()),
         )
+        return r
     }
 
     fun deleteTrip(id: Long) {
@@ -116,6 +173,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
     fun trip(id: Long) = trips("id=?", id.toString()).firstOrNull()
     fun activeTrip() = trips("endedAt IS NULL").firstOrNull()
     fun allTrips() = trips("1")
+
+    /** 期間内に始まり、終了した運行を古い順に。 */
+    fun finishedTrips(fromMs: Long, toMs: Long) =
+        trips("endedAt IS NOT NULL AND startedAt>=? AND startedAt<?", fromMs.toString(), toMs.toString()).asReversed()
 
     private fun trips(where: String, vararg args: String): List<Trip> =
         readableDatabase.query("trip", null, where, args, null, null, "startedAt DESC").use { c ->
@@ -129,6 +190,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "unko.db", null, 2) {
                     distanceM = getDouble(getColumnIndexOrThrow("distanceM")),
                     driveMs = getLong(getColumnIndexOrThrow("driveMs")),
                     stopMs = getLong(getColumnIndexOrThrow("stopMs")),
+                    vehicle = getString(getColumnIndexOrThrow("vehicle")),
                 )
             }
         }

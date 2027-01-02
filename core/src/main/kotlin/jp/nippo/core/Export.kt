@@ -16,13 +16,14 @@ object Export {
         append("</trkseg></trk>\n</gpx>\n")
     }
 
-    /** Googleマイマップに取り込める形式。 */
-    fun kml(trip: TripResult, zone: ZoneId): String = buildString {
+    /** Googleマイマップに取り込める形式。[nameOf] は地点の名前か住所。 */
+    fun kml(trip: TripResult, zone: ZoneId, nameOf: (LatLng) -> String?): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>\n")
         labeled(trip).forEach { (label, s) ->
             val time = "${clock(s.startMs, zone)}-${s.endMs?.let { clock(it, zone) } ?: ""}"
             if (s.path.isEmpty()) return@forEach
-            append("<Placemark><name>$label $time</name>")
+            val name = if (s.type == SegmentType.STOP) s.startPos?.let(nameOf)?.let { " " + xml(it) }.orEmpty() else ""
+            append("<Placemark><name>$label $time$name</name>")
             if (s.type == SegmentType.STOP || s.path.size == 1) {
                 append("<Point><coordinates>${coord(s.path.first())}</coordinates></Point>")
             } else {
@@ -34,8 +35,8 @@ object Export {
     }
 
     /** Excelで文字化けしないようBOMを付ける。 */
-    fun csv(trip: TripResult, zone: ZoneId): String = buildString {
-        append("\uFEFF区間,開始,終了,時間(分),距離(km),開始場所,終了場所\r\n")
+    fun csv(trip: TripResult, zone: ZoneId, nameOf: (LatLng) -> String?): String = buildString {
+        append("\uFEFF区間,開始,終了,時間(分),距離(km),開始場所,終了場所,開始場所の地図,終了場所の地図\r\n")
         val f = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss").withZone(zone)
         labeled(trip).forEach { (label, s) ->
             val end = s.endMs
@@ -46,6 +47,8 @@ object Export {
                     end?.let { f.format(Instant.ofEpochMilli(it)) } ?: "",
                     end?.let { String.format(Locale.US, "%.1f", (it - s.startMs) / 60_000.0) } ?: "",
                     String.format(Locale.US, "%.2f", s.distanceM / 1000),
+                    quoted(s.startPos?.let(nameOf)),
+                    quoted(s.endPos?.let(nameOf)),
                     s.startPos?.let(::googleMapsUrl) ?: "",
                     s.endPos?.let(::googleMapsUrl) ?: "",
                 ).joinToString(",", postfix = "\r\n"),
@@ -63,6 +66,8 @@ object Export {
     private fun clock(ms: Long, zone: ZoneId) =
         DateTimeFormatter.ofPattern("HH:mm").withZone(zone).format(Instant.ofEpochMilli(ms))
 
+    private fun quoted(v: String?) = if (v == null) "" else "\"${v.replace("\"", "\"\"")}\""
+    private fun xml(v: String) = v.replace("&", "&amp;").replace("<", "&lt;")
     private fun num(v: Double) = String.format(Locale.US, "%.6f", v)
     private fun coord(p: LatLng) = "${num(p.lng)},${num(p.lat)},0"
 }

@@ -71,6 +71,9 @@ class Segmenter(private val tripStartMs: Long, private val config: SegmentConfig
     val currentStartMs get() = segStartMs
     val lastFixMs get() = last?.timeMs
 
+    /** 停車中なら、その地点。 */
+    val currentStopPos get() = stopCenter.takeIf { type == SegmentType.STOP }
+
     /** 停車地点にとどまっているので、測位の間隔を延ばしてよいか。離れた測位が1回でもあれば false。 */
     val canSlowDown get() = type == SegmentType.STOP && outside.isEmpty()
 

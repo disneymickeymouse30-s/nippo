@@ -18,13 +18,15 @@ import jp.nippo.unko.ui.DetailScreen
 import jp.nippo.unko.ui.HistoryScreen
 import jp.nippo.unko.ui.HomeScreen
 import jp.nippo.unko.ui.LogScreen
+import jp.nippo.unko.ui.MonthScreen
 import jp.nippo.unko.ui.SettingsScreen
 import jp.nippo.unko.ui.SetupScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.YearMonth
 
-private enum class Screen { HOME, SETUP, HISTORY, DETAIL, SETTINGS, LOG }
+private enum class Screen { HOME, SETUP, HISTORY, MONTH, DETAIL, SETTINGS, LOG }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,9 +38,10 @@ class MainActivity : ComponentActivity() {
                     var screen by rememberSaveable { mutableStateOf(if (app.prefs.setupSeen) Screen.HOME else Screen.SETUP) }
                     var setupFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
                     var tripId by rememberSaveable { mutableStateOf(0L) }
+                    var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
                     val back = {
                         screen = when (screen) {
-                            Screen.DETAIL -> Screen.HISTORY
+                            Screen.DETAIL, Screen.MONTH -> Screen.HISTORY
                             Screen.SETUP -> setupFrom
                             Screen.LOG -> Screen.SETTINGS
                             else -> Screen.HOME
@@ -56,7 +59,12 @@ class MainActivity : ComponentActivity() {
                             onSetup = { setupFrom = Screen.HOME; screen = Screen.SETUP },
                         )
                         Screen.SETUP -> SetupScreen(onDone = leaveSetup)
-                        Screen.HISTORY -> HistoryScreen(onBack = back, onOpen = { tripId = it; screen = Screen.DETAIL })
+                        Screen.HISTORY -> HistoryScreen(
+                            onBack = back,
+                            onOpen = { tripId = it; screen = Screen.DETAIL },
+                            onMonth = { month = it; screen = Screen.MONTH },
+                        )
+                        Screen.MONTH -> MonthScreen(month, onBack = back)
                         Screen.DETAIL -> DetailScreen(tripId, onBack = back)
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = back,

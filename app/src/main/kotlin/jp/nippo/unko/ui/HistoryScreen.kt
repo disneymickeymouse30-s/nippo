@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,11 +32,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.nippo.unko.Trip
 import jp.nippo.unko.app
+import jp.nippo.unko.dateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.YearMonth
 
 @Composable
-fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
+fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, onMonth: (YearMonth) -> Unit) {
     val context = LocalContext.current
     val trips by produceState<List<Trip>?>(null) {
         value = withContext(Dispatchers.IO) { context.app.db.allTrips() }
@@ -47,8 +50,13 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
             Caption("まだ記録がありません。\nトップ画面の「運行開始」を押すと記録が始まります。", Modifier.padding(24.dp))
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            list.groupBy { month(it.startedAt) }.forEach { (month, trips) ->
-                item(key = month) { Caption(month, Modifier.padding(start = 24.dp, top = 20.dp, bottom = 6.dp)) }
+            list.groupBy { YearMonth.from(dateOf(it.startedAt)) }.forEach { (month, trips) ->
+                item(key = month.toString()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Caption("${month.year}年${month.monthValue}月")
+                        TextButton({ onMonth(month) }) { Text("集計とPDF", fontSize = 16.sp) }
+                    }
+                }
                 items(trips, key = { it.id }) { TripRow(it) { onOpen(it.id) } }
             }
         }
@@ -74,6 +82,7 @@ private fun TripRow(t: Trip, onClick: () -> Unit) {
                 } else {
                     Ratio(t.driveMs, t.stopMs)
                     Caption("走行 ${duration(t.driveMs)}  停車 ${duration(t.stopMs)}")
+                    if (t.vehicle != null) Caption(t.vehicle)
                 }
             }
         }

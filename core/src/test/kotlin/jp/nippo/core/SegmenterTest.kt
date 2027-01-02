@@ -233,9 +233,9 @@ class SegmenterTest {
     @Test fun `書き出しとリンク`() {
         val r = Car().drive(300).wait(600).run()
         assertEquals("https://www.google.com/maps/search/?api=1&query=35.681236%2C139.767125", googleMapsUrl(LatLng(35.681236, 139.767125)))
-        val kml = Export.kml(r, ZoneId.of("Asia/Tokyo"))
+        val kml = Export.kml(r, ZoneId.of("Asia/Tokyo")) { "A&B倉庫" }
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(kml.byteInputStream())
         assertEquals(2, doc.getElementsByTagName("Placemark").length)
-        assertEquals(3, Export.csv(r, ZoneId.of("Asia/Tokyo")).trim().lines().size)
+        assertEquals(3, Export.csv(r, ZoneId.of("Asia/Tokyo")) { null }.trim().lines().size)
     }
 }
