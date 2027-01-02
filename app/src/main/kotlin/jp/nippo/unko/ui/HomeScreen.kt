@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,10 +44,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -194,7 +199,8 @@ private fun VehiclePicker(prefs: Prefs) {
     val vehicles = remember { prefs.vehicles }
     var selected by remember { mutableStateOf(prefs.vehicle) }
     var open by remember { mutableStateOf(false) }
-    Box {
+    var width by remember { mutableIntStateOf(0) }
+    Box(Modifier.onSizeChanged { width = it.width }) {
         Surface({ open = true }, shape = ButtonShape, color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 1.dp) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_truck), null, Modifier.padding(end = 10.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
@@ -203,9 +209,16 @@ private fun VehiclePicker(prefs: Prefs) {
                 Icon(painterResource(R.drawable.ic_expand), null)
             }
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            open, onDismissRequest = { open = false }, Modifier.width(with(LocalDensity.current) { width.toDp() }),
+            offset = DpOffset(0.dp, 6.dp), shape = ButtonShape, containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
             vehicles.forEach {
-                DropdownMenuItem(text = { Text(it, fontSize = 18.sp) }, onClick = { open = false; selected = it; prefs.vehicle = it })
+                DropdownMenuItem(
+                    text = { Text(it, fontSize = 18.sp) },
+                    onClick = { open = false; selected = it; prefs.vehicle = it },
+                    trailingIcon = { if (it == selected) Icon(painterResource(R.drawable.ic_check), null, tint = MaterialTheme.colorScheme.primary) },
+                )
             }
         }
     }

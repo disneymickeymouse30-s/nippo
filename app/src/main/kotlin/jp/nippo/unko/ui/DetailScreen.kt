@@ -112,7 +112,7 @@ fun DetailScreen(tripId: Long, onBack: () -> Unit) {
         if (!expanded) TopBar(data?.let { date(it.trip.startedAt) } ?: "", onBack) {
             if (data != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "メニュー") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(menu, onDismissRequest = { menu = false }, shape = ButtonShape) {
                     if (data.trip.endedAt != null) {
                         DropdownMenuItem(text = { Text("日報をPDFにする") }, onClick = { menu = false; report = true })
                     }

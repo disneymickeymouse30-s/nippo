@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -109,8 +110,11 @@ val CardShape = RoundedCornerShape(18.dp)
 val ButtonShape = RoundedCornerShape(18.dp)
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+fun AppTheme(content: @Composable () -> Unit) {
+    // ダイアログの見出しが1文字だけ次の行に落ちないよう、標準より小さくする。
+    val type = Typography().run { copy(headlineSmall = headlineSmall.copy(fontSize = 20.sp, lineHeight = 28.sp)) }
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = type, content = content)
+}
 
 /** 桁がそろう数字。時刻と集計に使う。 */
 fun figures(size: TextUnit, weight: FontWeight = FontWeight.Normal) =
